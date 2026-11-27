@@ -88,6 +88,9 @@ export const aiChat = (
   speech?: { voice: 'female' | 'male'; rate: number }, learner?: Learner,
 ) => call<ChatReply>('aiChat', { scenario: pick(scenario), level, messages, ...(speech ?? {}), learner });
 
+/** 打開會話頁時先叫醒後端（不扣額度、不呼叫 AI）。失敗不要緊：第一句照樣送得出去，只是多等冷啟動 */
+export const warmChat = () => { httpsCallable(functions, 'aiChat')({ warm: true }).catch(() => {}); };
+
 export const aiReport = (scenario: Scenario, level: LevelId, messages: ChatMsg[]) =>
   call<ChatReport>('aiReport', { scenario: pick(scenario), level, messages });
 

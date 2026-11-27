@@ -137,8 +137,10 @@ async function allowanceOf(uid: string, guest: boolean): Promise<Allowance> {
 }
 
 const opts = { region: 'asia-east1', secrets: [ANTHROPIC_API_KEY], timeoutSeconds: 60, memory: '256MiB' as const, maxInstances: 20 };
-// 會話是最常用、最在意速度的功能：保留 1 個常駐實例，避免冷啟動多等 2～4 秒（每月約 NT$100～300 常駐費）
-const chatOpts = { ...opts, memory: '512MiB' as const, minInstances: 1 };
+// 不設 minInstances：常駐 1 個實例 27 天計費 211 萬秒，同期只服務 160 次會話，
+// 帳單上的 Cloud Functions 幾乎全是它。冷啟動改由手機在打開會話頁時送一次 warm 預熱，
+// 使用者讀開場白、打第一句的那幾秒就把容器叫起來了
+const chatOpts = { ...opts, memory: '512MiB' as const, minInstances: 0 };   // 明寫 0：只刪掉欄位的話，部署不一定會把線上的 1 改回來
 
 // 程度只有兩階（初級／進階）。id 沿用 L2／L3，見 src/content/types.ts 的說明
 type Level = 'L2' | 'L3';
@@ -526,6 +528,9 @@ const score = (v: unknown) => Math.max(0, Math.min(100, Math.round(Number(v) || 
 
 export const aiChat = onCall(chatOpts, async req => {
   const { uid, guest } = requireUser(req);
+  // 預熱：只為了把容器叫起來。放在 requireUser 之後，未登入的人不能拿它白白喚醒實例；
+  // 放在扣額度之前，預熱不算一次會話
+  if (req.data?.warm === true) return { warm: true };
   const scenario = parseScenario(req.data?.scenario);
   const level = parseLevel(req.data?.level);
   const history = parseMessages(req.data?.messages, true);

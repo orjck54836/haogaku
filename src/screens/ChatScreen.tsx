@@ -8,7 +8,7 @@ import SaveButton from '../ui/SaveButton';
 import { useTheme, space, radius } from '../theme';
 import { useData, goalLabel } from '../state/data';
 import { scenarioById } from '../content/scenarios';
-import { aiChat, aiReport, ChatMsg, ChatReply } from '../lib/ai';
+import { aiChat, aiReport, warmChat, ChatMsg, ChatReply } from '../lib/ai';
 import { track } from '../lib/analytics';
 import { speakJa, stopSpeech, cacheAudio, getSpeechRate } from '../lib/speech';
 import { startListening, speechInputAvailable } from '../lib/stt';
@@ -152,7 +152,9 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
     track('chat_open', { scenario: scenario.id, inbox: !!opener });
     // 打開了就算讀過。放在這裡不放在點擊處：通知點進來的那條路不經過首頁
     if (opener) d.clearInbox();
-    if (opening) play('open', opening);
+    // 有預設開場白時第一次打後端是使用者的第一句，趁他在聽、在想的時候先預熱，冷啟動就不會算在他頭上。
+    // 沒有開場白的話 openWithAI 本身就會叫醒後端，不必多打一次
+    if (opening) { warmChat(); play('open', opening); }
     else openWithAI();
     return () => { stopSpeech(); stopRef.current?.(); };
   }, []);
