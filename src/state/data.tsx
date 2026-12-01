@@ -9,6 +9,22 @@ import { LevelId } from '../content/types';
 import { today, addDays } from '../lib/date';
 import { setSpeechRate } from '../lib/speech';
 import { rankOf, checkinXp, JLPT_XP } from '../lib/rank';
+import { drawLuck, pickPhrase, luckLines, LUCKS, Luck } from '../content/omikuji';
+
+export type OmikujiDraw = {
+  day: string; luck: Luck; id: string;
+  /** luckLines[luck] 的第幾行 */
+  line: number;
+  xp: number;
+  /** 這支是不是第一次抽到（籤帳多一支）。畫面要講「新收藏」 */
+  fresh: boolean;
+};
+
+function parseDraw(x: any): OmikujiDraw | null {
+  if (!x || typeof x !== 'object' || typeof x.day !== 'string' || typeof x.id !== 'string') return null;
+  if (!LUCKS.includes(x.luck)) return null;
+  return { day: x.day, luck: x.luck, id: x.id, line: Number(x.line) || 0, xp: Number(x.xp) || 0, fresh: x.fresh === true };
+}
 import { settle, recordDay, liveStreak, backfillDays, MAX_FREEZES } from '../lib/streak';
 import { ReviewState, emptyReview } from '../lib/review';
 import { isReadingLesson } from '../content/readings';
@@ -85,6 +101,13 @@ export type Progress = {
   checkins: number;
   lastCheckin: string | null;
   /**
+   * 今天抽到的籤（見 content/omikuji.ts）。只留最後一次：畫面只需要「今天抽到什麼」，
+   * 而重開 App 時要能原樣顯示，不能重抽——重抽得到的話大家都會抽到大吉才停。
+   */
+  omikuji: OmikujiDraw | null;
+  /** 籤帳：抽過的籤 id。累計、不會因為重設以外的事變少 */
+  omikujiSeen: string[];
+  /**
    * 日檢測驗每一題**最近一次**有沒有答對（key 是題目 id，見 content/jlpt.ts）。
    * 存最近一次而不是最好的一次：「只練錯題」要的是「現在還不會的」，以前對過一次不代表現在會。
    */
@@ -117,7 +140,7 @@ const emptyStore: Store = {
   profile: { onboarded: false, nickname: '', jaName: '', intro: '', photo: '', goal: 'travel', startLevel: 'L2', dailyGoal: 50, speechRate: 1.0, leaderboard: true, plan: 'free' },
   progress: { completed: [], xp: 0, streak: 0, lastDay: null, todayXp: { date: '', xp: 0 }, resume: null, chats: 0, aiRemaining: null, review: emptyReview, chatNotes: [], inbox: null, yuiWelcomed: false,
     // 新的人先送一張：第一週最容易斷，斷在第三天的人幾乎不會再開始第二次
-    days: [], frozenDays: [], freezes: 1, checkins: 0, lastCheckin: null, jlpt: {}, jlptXp: [] },
+    days: [], frozenDays: [], freezes: 1, checkins: 0, lastCheckin: null, omikuji: null, omikujiSeen: [], jlpt: {}, jlptXp: [] },
   words: [],
   reports: [],
 };
@@ -245,8 +268,8 @@ type DataCtx = Store & {
   streak: () => number;
   /** 日檢測驗答一題。回這次拿到的 XP（只有第一次答對才有） */
   answerJlpt: (qid: string, correct: boolean) => number;
-  /** 今天簽到。已經簽過回 0，否則回這次拿到的 XP */
-  checkin: () => number;
+  /** 今天簽到＝抽籤。已經簽過回 null（今天的結果在 progress.omikuji） */
+  checkin: () => OmikujiDraw | null;
   checkedInToday: boolean;
   resetProgress: () => void;
 };
@@ -784,14 +807,19 @@ export function DataProvider({ children }: { children: ReactNode }) {
     checkedInToday: store.progress.lastCheckin === today(),
     checkin: () => {
       const t = today();
-      if (ref.current.progress.lastCheckin === t) return 0;
+      if (ref.current.progress.lastCheckin === t) return null;
       const nth = ref.current.progress.checkins + 1;
-      const gain = checkinXp(nth);
-      track('checkin', { n: nth });
+      const seen = ref.current.progress.omikujiSeen;
+      const luck = drawLuck(nth, Math.random());
+      const phrase = pickPhrase(seen, Math.random());
+      const line = Math.floor(Math.random() * luckLines[luck].length);
+      const draw: OmikujiDraw = { day: t, luck, id: phrase.id, line, xp: checkinXp(luck, nth), fresh: !seen.includes(phrase.id) };
+      track('checkin', { n: nth, luck });
       // 不走 addXp：簽到不算「今天有學」，算進去的話打開按一下就能維持連續學習，
       // 那條紀錄就失去意義了。也不算進 todayXp（每日目標是學習目標）
-      withProgress(p => ({ ...p, xp: p.xp + gain, checkins: nth, lastCheckin: t }));
-      return gain;
+      withProgress(p => ({ ...p, xp: p.xp + draw.xp, checkins: nth, lastCheckin: t, omikuji: draw,
+        omikujiSeen: p.omikujiSeen.includes(phrase.id) ? p.omikujiSeen : [...p.omikujiSeen, phrase.id] }));
+      return draw;
     },
     answerJlpt: (qid, correct) => {
       const gain = correct && !ref.current.progress.jlptXp.includes(qid) ? JLPT_XP : 0;
@@ -841,6 +869,9 @@ function merge(d: Partial<Store>): Store {
         ? Math.max(0, Math.min(MAX_FREEZES, d.progress.freezes)) : emptyStore.progress.freezes,
       checkins: Number(d.progress?.checkins) || 0,
       lastCheckin: typeof d.progress?.lastCheckin === 'string' ? d.progress.lastCheckin : null,
+      // 抽籤是後來才加的。結果形狀不對就當作沒抽過今天的籤顯示不出來，不要整頁炸掉
+      omikuji: parseDraw(d.progress?.omikuji),
+      omikujiSeen: Array.isArray(d.progress?.omikujiSeen) ? d.progress.omikujiSeen.filter((x: unknown) => typeof x === 'string') : [],
       // 日檢是後來才加的
       jlpt: d.progress?.jlpt && typeof d.progress.jlpt === 'object' ? d.progress.jlpt : {},
       jlptXp: Array.isArray(d.progress?.jlptXp) ? d.progress.jlptXp : [],

@@ -1,5 +1,6 @@
 import { Lesson, LevelId } from '../content/types';
 import type { Topic } from '../content/topics';
+import type { Luck } from '../content/omikuji';
 
 /**
  * 等級制度。
@@ -157,14 +158,18 @@ export function weightLabel(w: number): string | null {
 }
 
 /**
- * 每日簽到。
+ * 每日簽到（抽御神籤，見 content/omikuji.ts）。
  *
- * 簽到看的是**累計**天數，不是連續：漏一天不歸零，第 7、14、21…次簽到給大的那份。
+ * 簽到看的是**累計**天數，不是連續：漏一天不歸零，第 7、14、21…次固定大吉、給大的那份。
  * 連續的壓力已經由「連續學習」那條在擔（還有保護卡可以救），
  * 簽到再做一條會斷的，等於一天斷兩次——第二條斷掉的人最容易就此不回來。
  *
- * 數字刻意小：一堂課 60〜130 XP，簽到 5 分只是「打開就有」的手感，
+ * 數字刻意小：一堂課 60〜130 XP，抽籤期望值約 9 分，最好的大吉也只有 20。
  * 大到能拿來刷排行榜就變成在獎勵只打開不學。
+ * 分數跟著運勢走是為了讓「抽到大吉」真的有差，不只是字不一樣。
  */
-export const CHECKIN_XP = { daily: 5, seventh: 25 } as const;
-export const checkinXp = (nth: number) => (nth > 0 && nth % 7 === 0 ? CHECKIN_XP.seventh : CHECKIN_XP.daily);
+export const CHECKIN_XP: Record<Luck, number> = { 大吉: 20, 中吉: 12, 小吉: 8, 吉: 6, 末吉: 5 };
+/** 第 7、14…次簽到：固定大吉，再加碼到這個數 */
+export const CHECKIN_SEVENTH_XP = 25;
+export const checkinXp = (luck: Luck, nth: number) =>
+  (nth > 0 && nth % 7 === 0 ? CHECKIN_SEVENTH_XP : CHECKIN_XP[luck]);

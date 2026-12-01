@@ -42,6 +42,7 @@ import LessonContentScreen from './screens/LessonContentScreen';
 import EditProfileScreen from './screens/EditProfileScreen';
 import JlptScreen from './screens/JlptScreen';
 import JlptQuizScreen from './screens/JlptQuizScreen';
+import OmikujiScreen from './screens/OmikujiScreen';
 import type { JlptLevel, JlptSection } from './content/jlpt';
 
 export type RootStack = {
@@ -68,6 +69,8 @@ export type RootStack = {
   Jlpt: undefined;
   /** wrongOnly：只抽最近一次答錯的題目。section 不給就是整級混著出 */
   JlptQuiz: { level: JlptLevel; wrongOnly: boolean; section?: JlptSection };
+  /** 每日簽到＝抽籤。入口在首頁段位條下方（今天還沒抽時）和「我的」的連續學習卡 */
+  Omikuji: undefined;
 };
 export type Tabs = { Home: undefined; Course: undefined; Readings: undefined; AI: undefined; Words: undefined; Me: undefined };
 export type StackProps<K extends keyof RootStack> = NativeStackScreenProps<RootStack, K>;
@@ -226,6 +229,7 @@ export default function AppNavigator() {
         <Stack.Screen name="Ranks" component={RanksScreen} options={{ title: '段位' }} />
         <Stack.Screen name="Jlpt" component={JlptScreen} options={{ title: '' }} />
         <Stack.Screen name="JlptQuiz" component={JlptQuizScreen} options={{ title: '模擬測驗' }} />
+        <Stack.Screen name="Omikuji" component={OmikujiScreen} options={{ title: '' }} />
         {/* 方案頁自己有深色殼和返回鈕，不用系統 header */}
         <Stack.Screen name="Plans" component={PlansScreen} options={{ headerShown: false }} />
         <Stack.Screen name="Quota" component={QuotaScreen} options={{ title: '次數怎麼算' }} />

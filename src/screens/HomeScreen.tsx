@@ -13,6 +13,7 @@ import { TopicThumb } from '../ui/seal';
 import ReviewCard from '../ui/ReviewCard';
 import { PlanButton } from '../ui/PlanButton';
 import { RankStrip } from '../ui/RankCard';
+import OmikujiStrip from '../ui/OmikujiStrip';
 import { photoFor, uiPhotos } from '../ui/images';
 import { useTheme, space, radius, fonts, type, tintedShadow } from '../theme';
 import { useData } from '../state/data';
@@ -134,6 +135,13 @@ export default function HomeScreen() {
         <View style={{ marginTop: space.xs }}>
           <RankStrip xp={progress.xp} />
         </View>
+        {/* 今天還沒抽籤才出現，抽完就收起來：每天開 App 第一眼看到一件「按一下就有驚喜」的事。
+            放在段位條下面是因為兩條都在講 XP，而且都在深色殼裡、不會跟下面的彩卡搶顏色 */}
+        {!d.checkedInToday ? (
+          <View style={{ marginTop: space.sm }}>
+            <OmikujiStrip sure={(progress.checkins + 1) % 7 === 0} onPress={() => nav.navigate('Omikuji')} />
+          </View>
+        ) : null}
 
         {/* ゆい的訊息排在「下一站」上面：一則別人傳來的未讀訊息，比 App 推薦的下一課更讓人想點 */}
         {yui.msg ? (

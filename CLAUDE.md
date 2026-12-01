@@ -482,7 +482,10 @@ delete-account），**不要為了省事改回首頁**，指向首頁會被退�
 `src/lib/streak.ts`（純函式）＋ `src/ui/StreakCard.tsx`（在「我的」，排行榜酒紅卡下面）。兩條線刻意分開：
 
 - **連續學習**：有賺 XP 的日子才算（上課、讀物、複習單字），會斷。
-- **簽到**：按一下 +5 XP，第 7、14、21…次 +25（`rank.ts` 的 `CHECKIN_XP`）。**累計不歸零**——
+- **簽到＝抽御神籤**（`content/omikuji.ts`＋`OmikujiScreen`）：大吉〜末吉決定 XP（20／12／8／6／5，`rank.ts` 的 `CHECKIN_XP`），
+  第 7、14、21…次必中大吉 +25。籤上一句諺語（可唸、可收藏），抽過的收進「籤帳」，沒抽過的優先出。
+  **沒有凶**：每天第一件事抽到凶只會讓人不想來。入口在首頁段位條下方（今天還沒抽才出現）和「我的」。
+  原本是按一下 +5 XP，每天都一樣，可有可無。**累計不歸零**——
   連續的壓力由上面那條擔，簽到再做一條會斷的，等於一天斷兩次。
   簽到不走 `addXp`：走了的話「打開按一下」就能維持連續學習，那條紀錄就沒意義了。也不算進每日目標。
 - **保護卡**：新人送 1 張、每連續 7 天再送 1 張、最多 2 張。漏的天數夠補就在開 App／回前景時**自動用掉**，
@@ -490,7 +493,7 @@ delete-account），**不要為了省事改回首頁**，指向首頁會被退�
 - **晚上提醒**：最後一次學習的隔天、連續 2 天以上時，那則換成「連續 N 天，今天還沒練」
   （`reminders.ts` 的 `setStreakReminder`）。只換那一則：再往後紀錄已經斷了，講天數是在說謊。
 - 排行榜的 `streak` 用 `liveStreak()`，存著的 `progress.streak` 斷了不會自己歸零。
-- 漏斗：`checkin`、`streak_day`、`streak_freeze_earned`、`streak_freeze_used`。
+- 漏斗：`checkin`（帶 `luck`）、`streak_day`、`streak_freeze_earned`、`streak_freeze_used`。
 
 ## 明天的課
 
