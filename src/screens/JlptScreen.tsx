@@ -9,7 +9,8 @@ import { today } from '../lib/date';
 import { speakJa } from '../lib/speech';
 import { StackProps } from '../navigation';
 import { NumberedCard } from '../ui/NumberedCard';
-import { JlptLevel, jlptLevels, jlptLevelDesc, jlptSections, jlptTypes, pointsOf, questionsOf, isNewJlpt } from '../content/jlpt';
+import SaveButton from '../ui/SaveButton';
+import { JlptLevel, jlptLevels, jlptLevelDesc, jlptSections, jlptTypes, pointsOf, questionsOf, wordsOf, isNewJlpt } from '../content/jlpt';
 
 /**
  * 日檢考前專區的首頁：上面選級數，下面是這一級的測驗和重點整理。
@@ -23,26 +24,32 @@ export default function JlptScreen({ navigation }: StackProps<'Jlpt'>) {
   // 預設級數跟著使用者選的程度走：初級（N5〜N4）從 N5、進階（N3〜N2）從 N3
   const [lv, setLv] = useState<JlptLevel>(d.profile.startLevel === 'L3' ? 'N3' : 'N5');
   const [open, setOpen] = useState<string | null>(null);
+  const [allWords, setAllWords] = useState(false);
   const now = today();
 
   const qs = questionsOf(lv);
   const points = pointsOf(lv);
+  const words = wordsOf(lv);
+  // 先只露 6 個：16 個全攤開會把下面的重點整理推到兩三個畫面以外
+  const shownWords = allWords ? words : words.slice(0, 6);
   const answered = qs.filter(q => q.id in d.progress.jlpt);
   const right = qs.filter(q => d.progress.jlpt[q.id] === true).length;
   const wrong = answered.length - right;
   const fresh = qs.filter(q => isNewJlpt(q.added, now)).length + points.filter(p => isNewJlpt(p.added, now)).length;
+  // 單字的「新」掛在單字區自己的標題上：算進測驗卡的徽章，「新增 19」點進去只有 3 題新的
+  const freshWords = words.filter(w => isNewJlpt(w.added, now)).length;
 
   return (
     <Screen edges={['bottom']}>
       <T variant="caption" color={t.faint}>にほんごのうりょくしけん</T>
       <T variant="display" style={{ fontSize: 30, lineHeight: 38, marginTop: 2 }}>日檢考前專區</T>
       {/* 一句話一個 <T>：原始碼換行會變成半形空格 */}
-      <T variant="small" color={t.sub} style={{ marginTop: space.sm }}>{'重點整理＋模擬題，每天持續新增。'}</T>
+      <T variant="small" color={t.sub} style={{ marginTop: space.sm }}>{'模擬題、必考單字、重點整理，每天新增。'}</T>
 
       <View style={{ marginTop: space.xl }}>
         <FolderTabs items={jlptLevels.map(id => ({
           key: id, label: id, sub: `${questionsOf(id).length} 題`, on: id === lv,
-          onPress: () => { setLv(id); setOpen(null); },
+          onPress: () => { setLv(id); setOpen(null); setAllWords(false); },
         }))} />
       </View>
 
@@ -89,6 +96,38 @@ export default function JlptScreen({ navigation }: StackProps<'Jlpt'>) {
           );
         })}
       </View>
+
+      {/* 必考單字：挑的是中文看漢字會猜錯的詞，所以陷阱（note）要跟著詞一起露出來，不收進展開 */}
+      <SectionTitle title="必考單字" ja="たんご" right={freshWords
+        ? <Pill icon="sparkles" label={`新增 ${freshWords}`} color={t.primary} bg={t.primarySoft} />
+        : <T variant="small" color={t.faint}>{words.length} 個</T>} />
+      {words.length ? (
+        <Card raised style={{ paddingVertical: space.xs }}>
+          {shownWords.map((w, i) => (
+            <View key={w.id} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md,
+              borderTopWidth: i ? 1 : 0, borderTopColor: t.line }}>
+              <Pressable tapId="日檢單字播放" accessibilityRole="button" accessibilityLabel={`播放 ${w.ja}`}
+                onPress={() => speakJa(w.ja)} style={({ pressed }) => ({ flex: 1, opacity: pressed ? 0.6 : 1 })}>
+                <View style={{ flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', columnGap: space.sm }}>
+                  <T style={{ fontSize: 19, lineHeight: 27, fontFamily: fonts.serifMedium }} color={t.ink}>{w.ja}</T>
+                  {w.kana !== w.ja ? <T variant="caption" color={t.faint} style={{ fontFamily: fonts.serifRegular }}>{w.kana}</T> : null}
+                </View>
+                <T variant="small" color={t.sub} style={{ marginTop: 1 }}>{w.zh}</T>
+                {w.note ? <T variant="caption" color={t.primary} style={{ marginTop: 3 }}>{w.note}</T> : null}
+              </Pressable>
+              <Ionicons name="volume-high" size={17} color={t.faint} />
+              <SaveButton ja={w.ja} kana={w.kana} zh={w.zh} source={`日檢 ${w.level}`} compact />
+            </View>
+          ))}
+          {words.length > shownWords.length || allWords ? (
+            <Pressable tapId={allWords ? '日檢單字收起' : '日檢單字全部'} accessibilityRole="button"
+              onPress={() => setAllWords(!allWords)}
+              style={({ pressed }) => ({ borderTopWidth: 1, borderTopColor: t.line, paddingVertical: space.md, alignItems: 'center', opacity: pressed ? 0.6 : 1 })}>
+              <T variant="small" color={t.primary} style={{ fontWeight: '700' }}>{allWords ? '收起' : `顯示全部 ${words.length} 個`}</T>
+            </Pressable>
+          ) : null}
+        </Card>
+      ) : <T variant="small" color={t.faint}>這一級的單字還在準備中。</T>}
 
       <SectionTitle title="重點整理" ja="ポイント" right={<T variant="small" color={t.faint}>{points.length} 條</T>} />
       {points.length ? (
