@@ -11,7 +11,8 @@ import { useData } from './state/data';
 import type { ReportBody } from './lib/reports';
 import { PlanId } from './content/plans';
 import { trackScreen, trackTap } from './lib/analytics';
-import { onYuiOpen } from './lib/reminders';
+import { onYuiOpen, onLessonOpen } from './lib/reminders';
+import { lessonRef } from './content/curriculum';
 import { YUI_SCENARIO } from './lib/inbox';
 import { useYuiInbox } from './ui/YuiMessage';
 
@@ -174,14 +175,23 @@ export default function AppNavigator() {
    * 重新登入時 onReady 會再登記一次，蓋掉舊的。
    */
   const offYui = useRef<(() => void) | null>(null);
+  const offLesson = useRef<(() => void) | null>(null);
   const listenYui = () => {
     report();
     offYui.current?.();
     offYui.current = onYuiOpen(m => {
       navRef.current?.navigate('Chat', { scenarioId: YUI_SCENARIO, opener: { ja: m.ja, zh: m.zh } });
     });
+    // 點名「下一堂」的提醒直接進那堂課：通知上寫了課名，點開還要自己找就斷掉了
+    offLesson.current?.();
+    offLesson.current = onLessonOpen(id => {
+      const r = lessonRef(id);
+      if (!r) return;
+      if (r.lesson.kind === 'ai') navRef.current?.navigate('Chat', { scenarioId: r.lesson.scenarioId!, lessonId: r.lesson.id });
+      else navRef.current?.navigate('Lesson', { lessonId: r.lesson.id });
+    });
   };
-  useEffect(() => () => { offYui.current?.(); }, []);
+  useEffect(() => () => { offYui.current?.(); offLesson.current?.(); }, []);
 
   if (!ready) return <Loading />;
   if (!user) return <LoginScreen />;

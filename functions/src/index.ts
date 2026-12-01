@@ -60,7 +60,9 @@ type Allowance = {
  * 代價是免費版的語音成本從 NT$1.5 變成 NT$2.8，用滿的免費單人月虧 NT$5.2 → NT$6.6。
  */
 const PLAN_ALLOWANCE: Record<PlanId, Allowance> = {
-  free: { aiPerDay: 5, reportsPerDay: 1, ttsCharsPerMonth: 3_000 },
+  // 2026-12-01 從 5 次＋3k 字放回 10 次＋8k 字：商業目標是免費用戶規模和留存（靠廣告），
+  // 不是逼人升級。當時實測全站平均每人每月只花 NT$0.31，壓額度省下的錢不值得用留存去換
+  free: { aiPerDay: 10, reportsPerDay: 1, ttsCharsPerMonth: 8_000 },
   plus: { aiPerDay: 60, reportsPerDay: 10, ttsCharsPerMonth: 40_000 },
   pro: { aiPerDay: 150, reportsPerDay: 20, ttsCharsPerMonth: 100_000 },
 };

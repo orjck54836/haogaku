@@ -15,6 +15,7 @@ import AppNavigator from './src/navigation';
 import { track, flushAnalytics, loadAnalyticsChoice } from './src/lib/analytics';
 import { syncReminders } from './src/lib/reminders';
 import { initErrorLog } from './src/lib/errlog';
+import { watchUpdates } from './src/lib/otaUpdate';
 
 // 放在模組層而不是 useEffect：第一次 render 就丟錯的話，effect 根本還沒跑到
 initErrorLog();
@@ -40,7 +41,9 @@ export default function App() {
     // 重裝或換手機會把排程清掉，但開關還留著——每次冷啟動重排一次最省事，成本是零
     syncReminders();
     const sub = AppState.addEventListener('change', st => { if (st !== 'active') flushAnalytics(); });
-    return () => sub.remove();
+    // 從背景切回來也要收得到空中更新，理由見 lib/otaUpdate.ts
+    const stopUpdates = watchUpdates();
+    return () => { sub.remove(); stopUpdates(); };
   }, []);
 
   if (!fontsLoaded) {

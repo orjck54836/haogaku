@@ -136,6 +136,8 @@ async function scheduleAheadNow(N: any, hour: number) {
   const yui = await readYui();
   let yuiPlaced = false;
   const st = await readStreak();
+  const next = await readNext();
+  let nextPlaced = false;
 
   for (let i = 0; i < HORIZON_DAYS; i++) {
     const at = new Date();
@@ -159,9 +161,22 @@ async function scheduleAheadNow(N: any, hour: number) {
      * 2 天以上才講：連續 1 天叫人「別斷了」很奇怪。
      */
     const atRisk = !!st && st.streak >= 2 && st.lastDay === dayString(new Date(at.getTime() - 86400000));
+    /**
+     * 完成頁預告的「明天的課」，第一則一般提醒直接點名那一堂（見 `setNextLessonReminder`）。
+     * 「今天的日語還沒練」說的是一件抽象的事，「下一堂：便利商店的道地說法」是一個點了就能開始的東西。
+     * 只換第一則：同一堂課連續幾天被點名，就從「明天的課」變成在催他還債。
+     * ゆい那則優先（她的訊息只送一次），這堂就順延到下一則。
+     */
+    const named = !!next && !nextPlaced && !(!!yui && !yuiPlaced && at.getTime() >= yui.deliverAt && at.getTime() < yui.deliverAt + INBOX_TTL_MS);
+    if (named) nextPlaced = true;
     const line = atRisk
-      ? { title: `連續 ${st!.streak} 天，今天還沒練`, body: '練一堂課或複習幾個單字，就能接到第 ' + (st!.streak + 1) + ' 天。' }
-      : rotating;
+      ? { title: `連續 ${st!.streak} 天，今天還沒練`,
+          body: named
+            ? `下一堂「${next!.title}」大約 4 分鐘，上完就接到第 ${st!.streak + 1} 天。`
+            : '練一堂課或複習幾個單字，就能接到第 ' + (st!.streak + 1) + ' 天。' }
+      : named
+        ? { title: `下一堂：${next!.title}`, body: '大約 4 分鐘，點開直接開始。' }
+        : rotating;
     /**
      * ゆい有話要說的話，送達後的第一則提醒換成她的訊息，不另外多排一則：
      * 一天被叫兩次是讓人關通知的最快方法。只換第一則——連續好幾天都是同一句，
@@ -179,7 +194,9 @@ async function scheduleAheadNow(N: any, hour: number) {
           data: { kind: 'yui', day: dayString(at), id: yui!.id, ja: yui!.ja, zh: yui!.zh },
         }
       // day 給回報用：跳出來之後從通知中心讀回來，就知道是哪一天的那則（見 reportStatus）
-      : { title: line.title, body: line.body, data: { kind: 'daily', day: dayString(at) } };
+      // kind 維持 daily：後台的送達／點開是照 daily 算的，點名課程只是換了文案
+      : { title: line.title, body: line.body,
+          data: { kind: 'daily', day: dayString(at), ...(named ? { lessonId: next!.id } : {}) } };
     await N.scheduleNotificationAsync({
       content,
       trigger: {
@@ -219,6 +236,49 @@ export async function setStreakReminder(streak: number, lastDay: string | null) 
     if (!(await N.getPermissionsAsync()).granted) return;
     await scheduleAhead(N, await reminderHour());
   } catch { /* 下次冷啟動會補排 */ }
+}
+
+// ---------- 明天的課 ----------
+
+/**
+ * 課程完成頁算出來的「明天的課」，存手機給排程讀。理由同 YUI_KEY：排程在冷啟動就要跑。
+ * 每完成一堂就覆蓋一次，所以永遠是「最後一次上課時」預告的那一堂。
+ */
+const NEXT_KEY = 'reminder-next-lesson-v1';
+/** title 已經帶好主題名（「便利商店・道地說法」），排程直接用 */
+export type NextLesson = { id: string; title: string };
+
+async function readNext(): Promise<NextLesson | null> {
+  try {
+    const v = JSON.parse((await AsyncStorage.getItem(NEXT_KEY)) ?? 'null');
+    return v && typeof v.id === 'string' && typeof v.title === 'string' ? { id: v.id, title: v.title } : null;
+  } catch { return null; }
+}
+
+let lastNext = '';
+/** 完成一堂課時呼叫。回傳提醒時段（有通知權限時），完成頁拿來寫「明天 20 點提醒你」 */
+export async function setNextLessonReminder(n: NextLesson): Promise<number | null> {
+  const N = load();
+  if (n.id !== lastNext) {
+    lastNext = n.id;
+    try { await AsyncStorage.setItem(NEXT_KEY, JSON.stringify(n)); } catch { return null; }
+  }
+  if (!N) return null;
+  try {
+    if (!(await N.getPermissionsAsync()).granted) return null;
+    const hour = await reminderHour();
+    await scheduleAhead(N, hour);
+    return hour;
+  } catch { return null; }
+}
+
+let lessonHandler: ((id: string) => void) | null = null;
+let lessonPending: string | null = null;
+/** 點了點名課程的提醒，直接進那堂課。冷啟動的處理和 `onYuiOpen` 一樣：先記著，導覽建好再跳 */
+export function onLessonOpen(cb: (id: string) => void): () => void {
+  lessonHandler = cb;
+  if (lessonPending) { const id = lessonPending; lessonPending = null; cb(id); }
+  return () => { if (lessonHandler === cb) lessonHandler = null; };
 }
 
 // ---------- ゆい的訊息 ----------
@@ -543,6 +603,9 @@ async function handleResponse(r: any) {
     const m = { id: String(data.id ?? ''), ja: data.ja, zh: typeof data.zh === 'string' ? data.zh : '' };
     track('inbox_open', { via: 'push' });
     if (yuiHandler) yuiHandler(m); else yuiPending = m;
+  } else if (typeof data?.lessonId === 'string') {
+    track('reminder_lesson_open', { lesson: data.lessonId });
+    if (lessonHandler) lessonHandler(data.lessonId); else lessonPending = data.lessonId;
   }
   await recordTap(n);
 }

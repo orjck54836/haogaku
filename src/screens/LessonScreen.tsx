@@ -7,7 +7,7 @@ import { T, Button, ProgressBar, Card, Pill } from '../ui';
 import SaveButton from '../ui/SaveButton';
 import { useTheme, space, radius, fonts } from '../theme';
 import { useData } from '../state/data';
-import { lessonRef, allLessons } from '../content/curriculum';
+import { lessonRef, allLessons, nextLesson } from '../content/curriculum';
 import { ChoiceStep, LearnStep, Lesson } from '../content/types';
 import { useLesson } from '../lib/useLesson';
 import { ActivityIndicator } from 'react-native';
@@ -16,7 +16,7 @@ import { StackProps } from '../navigation';
 import { lessonXp, rankOf, weightLabel } from '../lib/rank';
 import StarReview from '../ui/StarReview';
 import LessonPath from '../ui/LessonPath';
-import { askReminderAfterLesson } from '../lib/reminders';
+import { askReminderAfterLesson, setNextLessonReminder } from '../lib/reminders';
 import { RankSeal } from '../ui/RankSeal';
 import { RankRow } from '../ui/RankCard';
 import FollowInvite from '../ui/FollowInvite';
@@ -115,6 +115,31 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
     if (!finished) return;
     const id = setTimeout(() => { askReminderAfterLesson(); }, 1200);
     return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finished]);
+
+  /**
+   * 明天的課：完成頁預告、當晚的提醒點名同一堂（lib/reminders.ts 的 `setNextLessonReminder`）。
+   * 後台 2026-12：當天上第一堂已經從 37% 拉到 82%，但隔天回來一直卡在 23〜25%——
+   * 上完就走的人缺的是「明天回來做什麼」。同主題還有下一堂就是那一堂，
+   * 主題上完了就用首頁「繼續學習」同一套規則挑，兩邊才不會推不同的課。
+   * 有通知權限才回傳時段：沒權限的人寫「20 點提醒你」是在說謊。
+   */
+  const [tomorrow, setTomorrow] = useState<{ title: string; hour: number | null } | null>(null);
+  useEffect(() => {
+    if (!finished || isReadingLesson(lesson.id)) return;
+    const done = d.progress.completed.includes(lesson.id) ? d.progress.completed : [...d.progress.completed, lesson.id];
+    const r = nextRef ?? nextLesson(done, d.profile.goal, d.profile.startLevel);
+    if (!r || r.lesson.id === lesson.id) return;
+    // 主題課的課名只有「基本說法」「道地說法」，單獨出現看不出是哪一課，前面要帶主題名
+    const n = { id: r.lesson.id, title: r.topic ? `${r.topic.title}・${r.lesson.title}` : r.lesson.title };
+    setTomorrow({ title: n.title, hour: null });
+    let alive = true;
+    // 完成頁 1.2 秒後可能才問通知權限，答應之後要再問一次時段，「幾點提醒你」才寫得出來
+    const ask = () => setNextLessonReminder(n).then(hour => { if (alive && hour !== null) setTomorrow({ title: n.title, hour }); });
+    void ask();
+    const again = setTimeout(ask, 8000);
+    return () => { alive = false; clearTimeout(again); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [finished]);
 
@@ -245,6 +270,13 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
           <StarReview />
         </ScrollView>
         <View style={{ paddingHorizontal: space.xl, paddingBottom: space.md }}>
+          {tomorrow ? (
+            <T variant="caption" color={t.sub} style={{ textAlign: 'center', marginBottom: space.sm }}>
+              {tomorrow.hour !== null
+                ? `明天 ${tomorrow.hour} 點提醒你接著上「${tomorrow.title}」`
+                : `明天接著上「${tomorrow.title}」`}
+            </T>
+          ) : null}
           {nextRef ? <Button label={`下一堂：${nextRef.lesson.title}`} icon="arrow-forward" variant="accent" onPress={goNext} /> : null}
           <Button label={nextRef ? "先到這裡" : "完成"} variant={nextRef ? "ghost" : "primary"} style={{ marginTop: space.sm }} onPress={() => navigation.goBack()} />
         </View>
