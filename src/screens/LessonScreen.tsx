@@ -269,7 +269,10 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
           {!leveledUp && !askBind ? <FollowInvite placement="done" /> : null}
           <StarReview />
         </ScrollView>
-        <View style={{ paddingHorizontal: space.xl, paddingBottom: space.md }}>
+        {/* 上緣留白＋細線：捲動區的卡片會被切在這條邊上，沒有隔開的話被切掉的那半截字
+            緊貼著底下的預告，看起來像亂碼 */}
+        <View style={{ paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: space.md,
+          borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.bg }}>
           {tomorrow ? (
             <T variant="caption" color={t.sub} style={{ textAlign: 'center', marginBottom: space.sm }}>
               {tomorrow.hour !== null
