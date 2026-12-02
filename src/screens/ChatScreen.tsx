@@ -17,6 +17,7 @@ import { CHAT_XP, rankOf } from '../lib/rank';
 import { chatMemory } from '../lib/reports';
 import { isReadingLesson } from '../content/readings';
 import { openingHints } from '../content/openingHints';
+import { eventHints } from '../lib/inbox';
 import { addDoc, collection } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 
@@ -89,9 +90,10 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
 
   const [bubbles, setBubbles] = useState<Bubble[]>(opening ? [{ id: 'open', from: 'ai', ja: opening, zh: openingZh }] : []);
   const [history, setHistory] = useState<ChatMsg[]>(opening ? [{ role: 'assistant', content: opening }] : []);
-  // 用固定開場白時，第一句的提示是手寫的（見 content/openingHints）；
-  // 從ゆい的訊息進來的開場是 AI 寫的，沒有對應的提示
-  const firstHints = !opener && opening ? openingHints[scenario.id.replace(/^t-/, '')] : undefined;
+  // 第一句的提示是手寫的：固定開場白見 content/openingHints，ゆい因上課／讀物傳來的訊息見 lib/inbox 的 eventHints。
+  // followUp 那種 AI 寫的訊息認不出來，沒有提示
+  const firstHints = opener ? eventHints(opener.ja)
+    : opening ? openingHints[scenario.id.replace(/^t-/, '')] : undefined;
   const [hints, setHints] = useState<{ ja: string; zh: string }[]>(firstHints?.hints ?? []);
   const [frame, setFrame] = useState<ChatReply['frame'] | null>(firstHints?.frame ?? null);
   const [frameOpen, setFrameOpen] = useState(false);

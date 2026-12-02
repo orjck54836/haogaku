@@ -499,7 +499,14 @@ delete-account），**不要為了省事改回首頁**，指向首頁會被退�
 - 從沒聊過的人，新手設定一完成就收到「交朋友」的開場白（零成本），不等第一堂課——沒上完課就走的人最多。訪客也送（訪客 AI 為此從 1 次提到 5 次/天）。
 - 「稍後」只在這次開 App 期間藏起來，不刪——刪了晚上那則通知也會跟著沒了。
 - 點通知直接進對話（`onYuiOpen`）；排程一律排隊跑（`scheduleAhead`），同時重排會讓同一天跳兩則。
+- **上完課／讀完讀物也會傳**（`kind: 'event'`，`inbox.ts` 的 `yuiEventFor`）：40 秒後送達、一天最多一則，
+  依主題分類挑一句寫死的問句（零成本），每句附手寫的回覆提示（`eventHints`）。
+  不蓋掉還沒讀的 welcome／followup。原因：followUp 只有聊過天的人拿得到，大部分人原本永遠收不到她的訊息。
+- **App 內通知橫幅**（`ui/YuiBanner.tsx`，掛在 `NavigationContainer` 外）：訊息送達那一刻從上方滑下，
+  6 秒收起，同一則每次開 App 只滑一次。上課、會話、測驗、讀物、付款頁不打斷，等離開那頁再滑。
+  `useYuiInbox` 會在送達時間自己重畫，紅點和首頁卡才會準時出現。
 - 漏斗：`inbox_shown` → `inbox_open {via}` → `chat_first_send {inbox}`；會話入口另有 `chat_open`。
+  `via`／`where` 是 `banner` 的就是從橫幅點進來的。
 
 ## 連續學習與簽到
 

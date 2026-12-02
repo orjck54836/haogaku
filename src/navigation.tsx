@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View, ActivityIndicator } from 'react-native';
 import { NavigationContainer, NavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator, NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -15,6 +15,7 @@ import { onYuiOpen, onLessonOpen } from './lib/reminders';
 import { lessonRef } from './content/curriculum';
 import { YUI_SCENARIO } from './lib/inbox';
 import { useYuiInbox } from './ui/YuiMessage';
+import YuiBanner from './ui/YuiBanner';
 
 import LoginScreen from './screens/LoginScreen';
 import OnboardingScreen from './screens/OnboardingScreen';
@@ -164,9 +165,12 @@ export default function AppNavigator() {
    */
   const navRef = useRef<NavigationContainerRef<RootStack>>(null);
   const lastScreen = useRef<string | null>(null);
+  /** 現在這一頁。ゆい的通知橫幅用它判斷要不要先別打斷（見 ui/YuiBanner） */
+  const [screen, setScreen] = useState<string | null>(null);
   const report = () => {
     const name = navRef.current?.getCurrentRoute()?.name;
     if (!name || name === lastScreen.current) return;
+    setScreen(name);
     lastScreen.current = name;
     trackScreen(name);
   };
@@ -204,6 +208,7 @@ export default function AppNavigator() {
   if (!profile.onboarded) return <OnboardingScreen />;
 
   return (
+    <View style={{ flex: 1 }}>
     <NavigationContainer theme={navTheme} ref={navRef} onReady={listenYui} onStateChange={report}>
       <Stack.Navigator screenOptions={{
         headerTintColor: t.ink, headerStyle: { backgroundColor: t.bg }, headerShadowVisible: false,
@@ -239,5 +244,8 @@ export default function AppNavigator() {
           options={{ headerShown: false, presentation: 'modal' }} />
       </Stack.Navigator>
     </NavigationContainer>
+    <YuiBanner route={screen}
+      onOpen={m => navRef.current?.navigate('Chat', { scenarioId: YUI_SCENARIO, opener: { ja: m.ja, zh: m.zh } })} />
+    </View>
   );
 }

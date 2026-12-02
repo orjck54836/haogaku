@@ -4,7 +4,7 @@ import { Pressable } from './Tap';
 import { Ionicons } from '@expo/vector-icons';
 import { T } from './index';
 import { useTheme, space, radius, fonts } from '../theme';
-import { InboxMsg, inboxTime, inboxVisible } from '../lib/inbox';
+import { InboxMsg, inboxTime, inboxVisible, INBOX_TTL_MS } from '../lib/inbox';
 import { track } from '../lib/analytics';
 import { useData } from '../state/data';
 
@@ -28,6 +28,21 @@ export function useYuiInbox() {
     return () => { listeners.delete(f); };
   }, []);
   const m = d.progress.inbox;
+  /**
+   * 到送達（和過期）那一刻自己重畫一次。
+   * 可見與否是拿 Date.now() 算的，沒有東西觸發重畫的話，40 秒後「送達」的那則
+   * 要等到他碰了別的東西才冒出來——像訊息卡在伺服器上，通知感就沒了。
+   */
+  const deliverAt = m?.deliverAt ?? 0;
+  useEffect(() => {
+    if (!deliverAt) return;
+    const now = Date.now();
+    const next = now < deliverAt ? deliverAt : deliverAt + INBOX_TTL_MS;
+    // setTimeout 超過約 24.8 天會溢位立刻觸發；過期最多 4 天，這裡只是保險
+    if (next <= now || next - now > 2 ** 31 - 1) return;
+    const id = setTimeout(() => bump(n => n + 1), next - now + 50);
+    return () => clearTimeout(id);
+  }, [deliverAt]);
   return {
     msg: inboxVisible(m) && !hidden.has(m.id) ? m : null,
     hide: () => { if (m) { hidden.add(m.id); listeners.forEach(f => f()); } },

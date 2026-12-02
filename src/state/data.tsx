@@ -27,10 +27,11 @@ function parseDraw(x: any): OmikujiDraw | null {
 }
 import { settle, recordDay, liveStreak, backfillDays, MAX_FREEZES } from '../lib/streak';
 import { ReviewState, emptyReview } from '../lib/review';
-import { isReadingLesson } from '../content/readings';
+import { isReadingLesson, readingById } from '../content/readings';
+import { lessonRef } from '../content/curriculum';
 import { track, setUserProps } from '../lib/analytics';
 import { practicedToday, reminderHour, setYuiReminder, setStreakReminder } from '../lib/reminders';
-import { InboxMsg, nextDelivery, parseInbox, YUI_SCENARIO } from '../lib/inbox';
+import { InboxMsg, nextDelivery, parseInbox, YUI_SCENARIO, yuiEventFor, EVENT_DELAY_MS, INBOX_TTL_MS } from '../lib/inbox';
 import { scenarioById } from '../content/scenarios';
 import { PlanId, planById, guestLimits } from '../content/plans';
 import { SavedReport, addReport, trimReports, makeReport, retentionOf, fetchReports, pushReport, dropReport, pruneReports, ChatNote, addChatNote } from '../lib/reports';
@@ -91,6 +92,11 @@ export type Progress = {
   inbox: InboxMsg | null;
   /** 「第一次見面」那則送過了沒。只送一次：按掉之後每上完一堂課又跳出來就是騷擾 */
   yuiWelcomed: boolean;
+  /**
+   * ゆい最近一次因為上課／讀物傳訊息是哪一天（見 lib/inbox.ts 的 yuiEventFor）。
+   * 一天最多一則：一天上三堂課就被敲三次，朋友變成客服機器人
+   */
+  yuiEventDay: string | null;
   /** 有學習的日子，最近兩週。週曆用（見 lib/streak.ts） */
   days: string[];
   /** 被保護卡補起來的日子 */
@@ -138,7 +144,7 @@ type Store = { profile: Profile; progress: Progress; words: Word[]; reports: Sav
 
 const emptyStore: Store = {
   profile: { onboarded: false, nickname: '', jaName: '', intro: '', photo: '', goal: 'travel', startLevel: 'L2', dailyGoal: 50, speechRate: 1.0, leaderboard: true, plan: 'free' },
-  progress: { completed: [], xp: 0, streak: 0, lastDay: null, todayXp: { date: '', xp: 0 }, resume: null, chats: 0, aiRemaining: null, review: emptyReview, chatNotes: [], inbox: null, yuiWelcomed: false,
+  progress: { completed: [], xp: 0, streak: 0, lastDay: null, todayXp: { date: '', xp: 0 }, resume: null, chats: 0, aiRemaining: null, review: emptyReview, chatNotes: [], inbox: null, yuiWelcomed: false, yuiEventDay: null,
     // 新的人先送一張：第一週最容易斷，斷在第三天的人幾乎不會再開始第二次
     days: [], frozenDays: [], freezes: 1, checkins: 0, lastCheckin: null, omikuji: null, omikujiSeen: [], jlpt: {}, jlptXp: [] },
   words: [],
@@ -623,6 +629,33 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const withProgress = (fn: (p: Progress) => Progress) => commit(s => ({ ...s, progress: fn(s.progress) }));
 
   /**
+   * 上完課、讀完讀物後，ゆい順口傳一句（見 lib/inbox.ts 的 yuiEventFor）。
+   *
+   * 不蓋掉還沒讀的 welcome／followup：那兩種是專門寫給他的（接上一場聊的事），
+   * 比一句「今天吃了什麼」重要得多。蓋掉的只有前幾天沒回的 event。
+   */
+  const yuiAfter = (lessonId: string) => {
+    const p = ref.current.progress;
+    const day = today();
+    if (p.yuiEventDay === day) return;
+    const now = Date.now();
+    if (p.inbox && p.inbox.kind !== 'event' && now < p.inbox.deliverAt + INBOX_TTL_MS) return;
+    let line;
+    if (isReadingLesson(lessonId)) {
+      const r = readingById(lessonId.replace(/^read-/, ''));
+      line = r ? yuiEventFor({ kind: 'reading', title: r.title, titleZh: r.titleZh }) : null;
+    } else {
+      const r = lessonRef(lessonId);
+      line = r ? yuiEventFor({ kind: 'lesson', lessonKind: r.lesson.kind, category: r.topic?.cat }) : null;
+    }
+    if (!line) return;
+    withProgress(q => ({
+      ...q, yuiWelcomed: true, yuiEventDay: day,
+      inbox: { id: `e${now}`, ja: line.ja, zh: line.zh, kind: 'event', from: lessonId, deliverAt: now + EVENT_DELAY_MS },
+    }));
+  };
+
+  /**
    * 從沒聊過的人，一進 App 就有一則ゆい的訊息在首頁等著。
    *
    * AI 會話用的人少，最大的原因是要自己決定「去聊」和「聊什麼」。
@@ -648,6 +681,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       inbox: { id: String(now), ja: sc.opening!, zh: sc.openingZh ?? '', kind: 'welcome', deliverAt: now },
     }));
   }, [loaded, onboarded]);
+
 
   // 訊息變了就讓提醒重排：送達那天的提醒會換成她的訊息
   const inboxId = store.progress.inbox?.id ?? '';
@@ -722,6 +756,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         // 「有沒有完成第一堂課」是留存最強的單一指標，所以另外送一筆。
         // GA4 的轉換要能單獨選一個事件名，混在 lesson_complete 的參數裡挑不出來。
         if (!isReadingLesson(id) && done === 0) track('first_lesson_complete', { level: ref.current.profile.startLevel });
+        yuiAfter(id);
       }
     },
     setResume: (lessonId, step) => withProgress(p => ({ ...p, resume: { lessonId, step } })),
@@ -868,6 +903,7 @@ function merge(d: Partial<Store>): Store {
       chatNotes: Array.isArray(d.progress?.chatNotes) ? d.progress.chatNotes : [],
       inbox: parseInbox(d.progress?.inbox),
       yuiWelcomed: d.progress?.yuiWelcomed === true,
+      yuiEventDay: typeof d.progress?.yuiEventDay === 'string' ? d.progress.yuiEventDay : null,
       // 以下是連續保護和簽到，後來才加的。舊資料的週曆用 streak 往回推，不然更新後整排空白
       days: Array.isArray(d.progress?.days) ? d.progress.days
         : backfillDays(Number(d.progress?.streak) || 0, d.progress?.lastDay ?? null, today()),
