@@ -74,7 +74,7 @@
 
   <div id="app" class="hide">
     <nav class="row toc" style="margin-top:16px">
-      <a href="#sUsers">使用者</a><a href="#sTrend">趨勢與留存</a><a href="#sLearn">學習</a><a href="#sTap">按鈕點擊</a><a href="#sLesson">課程漏斗</a><a href="#sRemind">提醒</a><a href="#sPaid">付費</a>
+      <a href="#sUsers">使用者</a><a href="#sTrend">趨勢與留存</a><a href="#sLearn">學習</a><a href="#sTap">功能使用</a><a href="#sLesson">課程漏斗</a><a href="#sRemind">提醒</a><a href="#sPaid">付費</a>
       <a href="#sCost">成本</a><a href="#sLogs">紀錄</a><a href="#sReports">檢舉</a>
       <span class="faint" id="statsAt"></span>
       <button id="reloadStats" type="button">重新整理</button>
@@ -205,15 +205,25 @@
       <p class="faint" style="margin:10px 0 0">點 uid 會帶進下方的查詢框，一次看他的訂閱、Apple 通知和錯誤紀錄。</p>
     </div>
 
-    <h2 id="sTap">按鈕點擊</h2>
+    <h2 id="sTap">功能使用與按鈕點擊</h2>
     <div class="row between">
-      <p class="faint" style="margin:0" id="tapNote">App 裡每一顆按鈕被點了幾下，逐日加總。不含內部帳號。</p>
+      <p class="faint" style="margin:0" id="tapNote">每個功能有幾個人用、每一顆按鈕被點了幾下，逐日加總。不含內部帳號。</p>
       <div class="row">
         <button type="button" data-tapdays="1" aria-pressed="false">今天</button>
         <button type="button" data-tapdays="7" aria-pressed="true">7 天</button>
         <button type="button" data-tapdays="30" aria-pressed="false">30 天</button>
         <button type="button" data-tapdays="90" aria-pressed="false">90 天</button>
       </div>
+    </div>
+    <div class="panel" style="margin-top:12px">
+      <div class="row between"><strong>功能使用</strong><span class="faint" id="featNote"></span></div>
+      <table style="margin-top:8px">
+        <thead><tr><th>功能</th><th title="每人每天算一次：同一個人用了三天算 3">人・天</th><th>開 App 的人裡</th><th title="從別的功能切進來算一次，功能內換頁不算">進入</th><th>按鈕點擊</th><th style="width:30%">各畫面打開次數</th></tr></thead>
+        <tbody id="featRows"></tbody>
+      </table>
+      <p class="faint" style="margin:10px 0 0">「人・天」是每人每天算一次，看的是幾個人在用，不會被同一個人反覆點開灌高；
+      「開 App 的人裡」用首頁的人・天當分母（每次開 App 都會落在首頁）。畫面歸哪個功能由 App 決定（<code>analytics.ts</code> 的 <code>FEATURE_OF</code>），
+      人數從 2026-12-03 那版開始才有，在那之前只有按鈕點擊。</p>
     </div>
     <div class="kpis">
       <div class="panel kpi"><div class="label">總點擊</div><div class="value" id="tapTotal">—</div><div class="note" id="tapTotalNote"></div></div>
@@ -583,7 +593,8 @@ const SCREEN_ZH = {
   Words: '單字本', Me: '我的', Topic: '主題內頁', Lesson: '課程', LessonContent: '單元內容',
   EditProfile: '編輯個人資料', Chat: 'AI 會話', Report: '會話分析', Reports: '分析紀錄', Review: '單字複習',
   KanaChart: '五十音表', Slang: '流行語', Reading: '讀物內頁', Leaderboard: '排行榜', Ranks: '段位',
-  Plans: '方案', Purchase: '購買', Quota: '次數怎麼算', '?': '（不明）',
+  Plans: '方案', Purchase: '購買', Quota: '次數怎麼算', Jlpt: '日檢', JlptQuiz: '日檢測驗', Omikuji: '御神籤',
+  '?': '（不明）',
 };
 const screenZh = k => SCREEN_ZH[k] ?? k;
 // 底部分頁記成「分頁 Home」，換成中文才看得懂
@@ -626,6 +637,7 @@ function renderTaps(byDate, span) {
   }
   const list = [...rows.values()].sort((a, b) => b.n - a.n);
   tapAgg = { list, total };
+  renderFeatures(byDate, from, screens);
 
   $('tapTotal').textContent = num(total);
   $('tapTotalNote').textContent = total ? `平均每天 ${num(total / tapDays)} 下` : '';
@@ -646,6 +658,39 @@ function renderTaps(byDate, span) {
     + opts.map(([k, n]) => `<option value="${esc(k)}">${esc(screenZh(k))}（${num(n)}）</option>`).join('');
   if (opts.some(([k]) => k === keep)) $('tapFilter').value = keep;
   renderTapRows();
+}
+
+/**
+ * 功能使用：畫面歸到功能的對照表（sf）是 App 寫進資料裡的，這裡不另抄一份。
+ * 沒對照的畫面（登入、新手設定、舊版 App 才看過的頁）就以畫面自己為一格。
+ */
+function renderFeatures(byDate, from, tapsByScreen) {
+  const sf = {}, f = {};
+  const row = k => (f[k] ??= { users: 0, enter: 0, taps: 0, views: {} });
+  for (const [d, x] of byDate) if (d >= from) Object.assign(sf, x.sf ?? {});
+  const featOf = scr => sf[scr] ?? screenZh(scr);
+  for (const [d, x] of byDate) {
+    if (d < from) continue;
+    for (const [k, n] of Object.entries(x.fu ?? {})) row(k).users += n;
+    for (const [k, n] of Object.entries(x.fv ?? {})) row(k).enter += n;
+    for (const [scr, n] of Object.entries(x.v ?? {})) { const r = row(featOf(scr)).views; r[scr] = (r[scr] ?? 0) + n; }
+  }
+  for (const [scr, n] of Object.entries(tapsByScreen)) row(featOf(scr)).taps += n;
+  const home = f['首頁']?.users ?? 0;
+  const list = Object.entries(f).sort((a, b) => b[1].users - a[1].users || b[1].taps - a[1].taps);
+  const maxV = Math.max(1, ...list.flatMap(([, r]) => Object.values(r.views)));
+  $('featNote').textContent = home ? `首頁 ${num(home)} 人・天` : '';
+  $('featRows').innerHTML = list.length ? list.map(([k, r]) => `<tr>
+    <td><strong>${esc(k)}</strong></td>
+    <td>${r.users ? num(r.users) : '<span class="faint">—</span>'}</td>
+    <td>${home && r.users ? pct(r.users, home) : '<span class="faint">—</span>'}</td>
+    <td>${r.enter ? num(r.enter) : '<span class="faint">—</span>'}</td>
+    <td>${num(r.taps)}</td>
+    <td>${Object.entries(r.views).sort((a, b) => b[1] - a[1]).map(([scr, n]) => `<div class="bar" style="grid-template-columns:72px 1fr 40px;margin:0 0 2px">
+      <span class="faint">${esc(screenZh(scr))}</span>
+      <span class="track"><span class="fill" style="display:block;width:${(n / maxV * 100).toFixed(1)}%"></span></span>
+      <span class="v faint">${num(n)}</span></div>`).join('') || '<span class="faint">—</span>'}</td>
+  </tr>`).join('') : '<tr><td colspan="6" class="faint">這段期間還沒有資料</td></tr>';
 }
 
 function renderTapRows() {

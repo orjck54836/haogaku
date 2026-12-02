@@ -65,7 +65,7 @@ export default function TopicScreen({ route, navigation }: StackProps<'Topic'>) 
     const p = topicProgress(k.id, progress.completed);
     const advanced = !fitsLevel(k, profile.startLevel);
     return (
-      <Card key={k.id} tone="soft" onPress={() => navigation.navigate('Topic', { topicId: k.id })} accessibilityLabel={k.title}
+      <Card key={k.id} tapId="敬語子主題" tone="soft" onPress={() => navigation.navigate('Topic', { topicId: k.id })} accessibilityLabel={k.title}
         style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md }}>
         <TopicThumb topicId={k.id} title={k.title} cat={k.cat} size={46} />
         <View style={{ flex: 1 }}>

@@ -17,7 +17,7 @@ export default function TopicCard({ topic, completed, onPress, advanced, aspect 
   const p = topicProgress(topic.id, completed);
   const done = p.done === p.total;
   return (
-    <Card onPress={onPress} accessibilityLabel={topic.title} style={{ padding: space.sm }}>
+    <Card tapId="主題卡" onPress={onPress} accessibilityLabel={topic.title} style={{ padding: space.sm }}>
       <UnitBlock topicId={topic.id} cat={topic.cat} aspect={aspect} />
       <View style={{ paddingHorizontal: space.xs, paddingTop: space.md, paddingBottom: space.xs }}>
         <T variant="heading" numberOfLines={1}>{topic.title}</T>

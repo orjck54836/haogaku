@@ -263,7 +263,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
         </Pressable>
       ),
       headerRight: () => (
-        <Pressable accessibilityRole="button" onPress={finish} disabled={reporting || userTurns === 0} hitSlop={10}>
+        <Pressable tapId="結束並分析" accessibilityRole="button" onPress={finish} disabled={reporting || userTurns === 0} hitSlop={10}>
           {reporting ? <ActivityIndicator color={t.primary} />
             : <T variant="small" color={userTurns ? t.primary : t.faint} style={{ fontWeight: '800' }}>結束並分析</T>}
         </Pressable>
@@ -415,12 +415,12 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
             {open ? <T variant="small" color={t.sub} style={{ marginTop: 6 }}>{item.zh}</T> : null}
           </View>
           <View style={{ flexDirection: 'row', gap: space.lg, marginTop: 6, paddingLeft: 4 }}>
-            <Pressable accessibilityRole="button" accessibilityLabel="播放" onPress={() => play(item.id, item.ja)} hitSlop={8}
+            <Pressable tapId="播放回覆" accessibilityRole="button" accessibilityLabel="播放" onPress={() => play(item.id, item.ja)} hitSlop={8}
               style={{ width: 20, height: 20, alignItems: 'center', justifyContent: 'center' }}>
               {loadingVoice === item.id ? <ActivityIndicator size="small" color={t.sub} />
                 : <Ionicons name="volume-high-outline" size={18} color={t.sub} />}
             </Pressable>
-            <Pressable accessibilityRole="button" onPress={() => setShowZh(s => ({ ...s, [item.id]: !open }))} hitSlop={8}>
+            <Pressable tapId={open ? '隱藏翻譯' : '看翻譯'} accessibilityRole="button" onPress={() => setShowZh(s => ({ ...s, [item.id]: !open }))} hitSlop={8}>
               <T variant="caption" color={t.sub}>{open ? '隱藏翻譯' : '看翻譯'}</T>
             </Pressable>
             <SaveButton ja={item.ja} zh={item.zh} source={`AI：${scenario.title}`} compact />
@@ -623,7 +623,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
             placeholder={speechInputAvailable ? '按麥克風用說的，或輸入日文' : '輸入日文，不會的話用中文也可以'} placeholderTextColor={t.faint}
             multiline maxLength={200} accessibilityLabel="輸入回覆"
             style={{ flex: 1, minHeight: 44, maxHeight: 110, backgroundColor: t.surface2, borderRadius: radius.md, paddingHorizontal: space.md, paddingTop: 12, paddingBottom: 12, fontSize: 16, color: t.ink }} />
-          <Pressable accessibilityRole="button" accessibilityLabel="送出" onPress={() => send(input)} disabled={busy || listening || !input.trim()}
+          <Pressable tapId="送出訊息" accessibilityRole="button" accessibilityLabel="送出" onPress={() => send(input)} disabled={busy || listening || !input.trim()}
             style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: input.trim() && !busy && !listening ? t.primary : t.surface2, alignItems: 'center', justifyContent: 'center' }}>
             <Ionicons name="arrow-up" size={22} color={input.trim() && !busy && !listening ? t.onPrimary : t.faint} />
           </Pressable>

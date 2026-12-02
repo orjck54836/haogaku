@@ -67,7 +67,7 @@ function ReadingRow({ r, done, today, onPress }: { r: Reading; done: boolean; to
   const t = useTheme();
   const photo = photoFor(r.photo);
   return (
-    <Card onPress={onPress} accessibilityLabel={`${r.titleZh}，${genreLabels[r.genre]}`} style={{ padding: space.sm }}>
+    <Card tapId="讀物卡" onPress={onPress} accessibilityLabel={`${r.titleZh}，${genreLabels[r.genre]}`} style={{ padding: space.sm }}>
       {/* 橫幅比例固定 16:7，列表掃下來才整齊；標題壓在圖的下緣 */}
       <View style={{ width: '100%', aspectRatio: 16 / 7, borderRadius: radius.lg, overflow: 'hidden', justifyContent: 'flex-end', backgroundColor: t.shell }}>
         {photo ? <>

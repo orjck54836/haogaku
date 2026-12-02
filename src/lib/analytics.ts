@@ -160,8 +160,57 @@ export function track(name: string, params?: Record<string, string | number | bo
  */
 export function trackScreen(name: string) {
   currentScreen = name;
-  track('screen_view', { screen_name: name });
+  const feature = FEATURE_OF[name] ?? name;
+  // 同一個功能裡換頁（主題→課程→完成）不算「又進來一次」，不然步驟多的功能次數會灌水
+  const enter = feature !== lastFeature;
+  lastFeature = feature;
+  seenToday.then(seen => {
+    const day = localDay();
+    if (seen.day !== day) { seen.day = day; seen.keys.clear(); }
+    // 每人每天第一次：後台的「幾個人用」靠這兩個旗標，伺服器端不存誰看過什麼
+    const first = !seen.keys.has(name);
+    const ffirst = !seen.keys.has(`#${feature}`);
+    seen.keys.add(name); seen.keys.add(`#${feature}`);
+    if (first || ffirst) AsyncStorage.setItem(SEEN_KEY, JSON.stringify({ day, keys: [...seen.keys] })).catch(() => {});
+    track('screen_view', { screen_name: name, feature, ...(enter ? { enter: 1 } : {}), ...(first ? { first: 1 } : {}), ...(ffirst ? { ffirst: 1 } : {}) });
+  });
 }
+
+/**
+ * 畫面歸到哪個功能。後台「功能使用」照這張表加總，對照表會跟著事件寫進
+ * `tapStats/{日期}.sf`，所以後台不用再抄一份——新增畫面只改這裡，忘了加就以畫面名自成一格。
+ */
+const FEATURE_OF: Record<string, string> = {
+  Home: '首頁',
+  Course: '主題課程', Topic: '主題課程', Lesson: '主題課程', LessonContent: '主題課程',
+  AI: 'AI 會話', Chat: 'AI 會話', Report: 'AI 會話', Reports: 'AI 會話',
+  Words: '單字本', Review: '單字本',
+  Readings: '讀物', Reading: '讀物',
+  Jlpt: '日檢', JlptQuiz: '日檢',
+  KanaChart: '五十音', Slang: '流行語', Omikuji: '御神籤',
+  Leaderboard: '排行榜', Ranks: '段位',
+  Plans: '方案', Purchase: '方案', Quota: '方案',
+  Me: '我的', EditProfile: '我的',
+};
+
+let lastFeature = '';
+const SEEN_KEY = '@hg/seenToday';
+
+function localDay() {
+  const d = new Date();
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+}
+
+/**
+ * 今天看過哪些畫面。要存起來：只放記憶體的話，一天開三次 App 就被算成三個人。
+ * 讀取失敗就當今天什麼都沒看過——多算一次比整個不送好。
+ */
+const seenToday: Promise<{ day: string; keys: Set<string> }> = AsyncStorage.getItem(SEEN_KEY)
+  .then(raw => {
+    const v = raw ? JSON.parse(raw) : null;
+    return { day: v?.day ?? '', keys: new Set<string>(Array.isArray(v?.keys) ? v.keys : []) };
+  })
+  .catch(() => ({ day: '', keys: new Set<string>() }));
 
 /**
  * 按鈕點擊落在哪個畫面。不從導覽讀：登入頁和新手設定在 NavigationContainer 外面，

@@ -1018,26 +1018,53 @@ export const aiExample = onCall(opts, async req => {
  *
  * 自己人的點擊不算（INTERNAL_UIDS），理由同後台：幾十個使用者的規模，
  * 開發時一天按幾百下就把整張表蓋過去。GA4 那份照送，那邊另外用篩選器排。
+ *
+ * 同一份文件也收 screen_view，給後台「功能使用」：按鈕點擊只答得出「這顆被按幾下」，
+ * 答不出「有幾個人用了讀物」——光是打開來看、沒按任何東西的人，點擊紀錄裡是零。
  */
 async function countTaps(uid: string | undefined, raw: unknown) {
   if (uid && INTERNAL_UIDS.has(uid)) return;
   if (!Array.isArray(raw)) return;
+  // 和 GA4 那段一樣只收短字串：改過的 client 不能往後台塞任意長的內容。
+  // 「.」換掉是因為 Firestore 的欄位路徑用它分層
+  const clean = (v: unknown, n: number) => String(v ?? '?').slice(0, n).replace(/[.\/\[\]`*~]/g, '_').trim() || '?';
   const inc: Record<string, number> = {};
+  const add = (k: string) => { inc[k] = (inc[k] ?? 0) + 1; };
+  const sf: Record<string, string> = {};
+  let taps = 0;
   for (const e of raw.slice(0, 20)) {
-    if (e?.name !== 'tap') continue;
-    // 和 GA4 那段一樣只收短字串：改過的 client 不能往後台塞任意長的內容。
-    // 「.」換掉是因為 Firestore 的欄位路徑用它分層
-    const clean = (v: unknown, n: number) => String(v ?? '?').slice(0, n).replace(/[.\/\[\]`*~]/g, '_').trim() || '?';
-    const key = `${clean(e.params?.screen, 24)}｜${clean(e.params?.button, 24)}`;
-    inc[key] = (inc[key] ?? 0) + 1;
+    if (e?.name === 'tap') {
+      add(`c.${clean(e.params?.screen, 24)}｜${clean(e.params?.button, 24)}`);
+      taps++;
+    } else if (e?.name === 'screen_view') {
+      // 功能使用：v 開了幾次畫面、u 幾個人（每人每天算一次，手機端判斷「今天第一次」），
+      // fv 進入功能幾次（功能內換頁不算）、fu 幾個人用了這個功能。
+      // 人數不能拿 u 加總：同一個人看了主題頁又看課程頁，功能那格會算成兩個人
+      // 舊版 App 的 screen_view 沒帶 feature／first：只算得到 v，也不能拿畫面名去蓋掉 sf 的對照
+      const screen = clean(e.params?.screen_name, 24);
+      add(`v.${screen}`);
+      if (!e.params?.feature) continue;
+      const feature = clean(e.params.feature, 16);
+      if (e.params.first) add(`u.${screen}`);
+      if (e.params.enter) add(`fv.${feature}`);
+      if (e.params.ffirst) add(`fu.${feature}`);
+      sf[screen] = feature;
+    }
   }
   const keys = Object.keys(inc);
   if (!keys.length) return;
   const date = taipeiDate();
-  await db.doc(`tapStats/${date}`).set({
-    date, total: FieldValue.increment(keys.reduce((t, k) => t + inc[k], 0)),
-    c: Object.fromEntries(keys.map(k => [k, FieldValue.increment(inc[k])])),
-  }, { merge: true });
+  // 巢狀欄位用 update 的點路徑寫，set+merge 要拼成物件——這裡把 "c.x" 拆回兩層
+  const body: Record<string, any> = { date };
+  if (taps) body.total = FieldValue.increment(taps);
+  for (const k of keys) {
+    const i = k.indexOf('.');
+    const top = k.slice(0, i);
+    (body[top] ??= {})[k.slice(i + 1)] = FieldValue.increment(inc[k]);
+  }
+  // 畫面屬於哪個功能跟著資料存：後台照這張表分組，不必自己再抄一份會漏改的對照
+  if (Object.keys(sf).length) body.sf = sf;
+  await db.doc(`tapStats/${date}`).set(body, { merge: true });
 }
 
 /**

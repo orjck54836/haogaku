@@ -77,7 +77,7 @@ export default function AIHubScreen() {
           </View>
 
           {/* 整塊可以點：缺資料時去補，補齊了就去看他到底記得什麼（分析紀錄就是記憶的來源） */}
-          <Pressable accessibilityRole="button"
+          <Pressable tapId="教練記得你" accessibilityRole="button"
             accessibilityLabel={missing ? '補上個人資料，讓教練更認識你' : '教練記得你的哪些事'}
             onPress={() => nav.navigate(missing ? 'EditProfile' : 'Reports')}
             style={({ pressed }) => ({
@@ -119,7 +119,7 @@ export default function AIHubScreen() {
 
         <View style={{ marginTop: space.lg, gap: space.sm }}>
           {list.map(s => (
-            <Pressable key={s.id} accessibilityRole="button" accessibilityLabel={s.title}
+            <Pressable key={s.id} tapId="情境會話卡" accessibilityRole="button" accessibilityLabel={s.title}
               onPress={() => nav.navigate('Chat', { scenarioId: `t-${s.id}` })}
               style={({ pressed }) => ({
                 flexDirection: 'row', alignItems: 'center', gap: space.md,

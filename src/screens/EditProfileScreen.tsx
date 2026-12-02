@@ -135,7 +135,7 @@ export default function EditProfileScreen({ navigation }: StackProps<'EditProfil
                 </View>
               </Pressable>
               <View style={{ flexDirection: 'row', gap: space.lg }}>
-                <Pressable accessibilityRole="button" onPress={changePhoto} disabled={uploading} hitSlop={8}>
+                <Pressable tapId="上傳或更換照片" accessibilityRole="button" onPress={changePhoto} disabled={uploading} hitSlop={8}>
                   <T variant="small" color={t.primary} style={{ fontWeight: '700' }}>
                     {photo ? '更換照片' : '上傳照片'}
                   </T>

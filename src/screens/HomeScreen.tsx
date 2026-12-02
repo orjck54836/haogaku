@@ -174,7 +174,7 @@ export default function HomeScreen() {
                 {resumeRef ? '上次的課程' : '下一站'}
               </T>
             </View>
-            <RoundButton icon="arrow-forward" accessibilityLabel={resumeRef ? '繼續學習' : '開始這一課'} onPress={open} />
+            <RoundButton tapId="下一站" icon="arrow-forward" accessibilityLabel={resumeRef ? '繼續學習' : '開始這一課'} onPress={open} />
           </View>
 
           <View style={{ marginTop: space.lg }}>
@@ -234,7 +234,7 @@ export default function HomeScreen() {
           {recs.map(r => {
             const p = topicProgress(r.id, progress.completed);
             return (
-              <Card key={r.id} onPress={() => nav.navigate('Topic', { topicId: r.id })} accessibilityLabel={r.title}
+              <Card key={r.id} tapId="為你推薦卡" onPress={() => nav.navigate('Topic', { topicId: r.id })} accessibilityLabel={r.title}
                 style={{ width: 176 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                   <TopicThumb topicId={r.id} title={r.title} cat={r.cat} size={44} />

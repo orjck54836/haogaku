@@ -364,7 +364,8 @@ export function SectionTitle({ title, action, onAction, ja, right }: {
         {ja ? <T variant="kana" color={t.faint} style={{ marginBottom: 1 }}>{ja}</T> : null}
         <T variant="heading" style={{ fontSize: 19 }}>{title}</T>
       </View>
-      {action ? <Pressable accessibilityRole="button" onPress={onAction} hitSlop={10}>
+      {/* 標題帶進去：每區都叫「看全部」的話，後台分不出是哪一區被點 */}
+      {action ? <Pressable tapId={`${title.split(/[·・]/)[0].trim()}・${action}`} accessibilityRole="button" onPress={onAction} hitSlop={10}>
         <T variant="small" color={t.sub} style={{ fontWeight: '600' }}>{action}</T>
       </Pressable> : right}
     </View>
@@ -417,13 +418,14 @@ export function StationSign({ kana, zh, bar, compact, barColor, photo }: {
   );
 }
 
-export function Row({ icon, iconColor, iconBg, num, title, subtitle, right, onPress, disabled, leading }: {
+export function Row({ icon, iconColor, iconBg, num, title, subtitle, right, onPress, disabled, leading, tapId }: {
   icon?: IconName; iconColor?: string; iconBg?: string; num?: number | string; leading?: ReactNode;
-  title: string; subtitle?: string; right?: ReactNode; onPress?: () => void; disabled?: boolean;
+  title: string; subtitle?: string; right?: ReactNode; onPress?: () => void; disabled?: boolean; tapId?: string;
 }) {
   const t = useTheme();
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled || !onPress}
+    // 只用標題當名稱：副標常是使用者的設定值（目標、語速），自動抓字會把它也算進按鈕名
+    <Pressable tapId={tapId ?? title} accessibilityRole="button" onPress={onPress} disabled={disabled || !onPress}
       style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md, opacity: disabled ? 0.4 : pressed ? 0.65 : 1 })}>
       {leading}
       {num !== undefined ? (

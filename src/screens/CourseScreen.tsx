@@ -127,7 +127,7 @@ export default function CourseScreen() {
                 </View>
                 <T variant="caption" color="rgba(255,255,255,0.75)">{p.done}/{p.total}</T>
               </View>
-              <Button size="md" label={started ? '繼續' : '開始'} variant="gold"
+              <Button tapId="基礎主題橫幅" size="md" label={started ? '繼續' : '開始'} variant="gold"
                 style={{ marginTop: space.lg, alignSelf: 'flex-start', paddingHorizontal: 26, backgroundColor: '#FFFFFF', borderColor: '#FFFFFF' }}
                 onPress={() => nav.navigate('Topic', { topicId: f.id })} />
               </View>

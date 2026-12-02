@@ -590,7 +590,7 @@ export default function PurchaseScreen({ route, navigation }: StackProps<'Purcha
             <ActivityIndicator color={t.primary} />
           </View>
         ) : canBuy ? <>
-          <Button label={busy ? '處理中' : trial ? `開始 ${trial} 天免費試用` : `訂閱 ${priceText}/${periodLabel}`}
+          <Button tapId={trial ? '開始免費試用' : '訂閱'} label={busy ? '處理中' : trial ? `開始 ${trial} 天免費試用` : `訂閱 ${priceText}/${periodLabel}`}
             variant={plan.id === 'pro' ? 'gold' : 'primary'} loading={busy} disabled={busy}
             style={{ marginTop: space.xl }} onPress={purchase} />
         </> : (
