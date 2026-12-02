@@ -24,14 +24,15 @@ export default function JlptScreen({ navigation }: StackProps<'Jlpt'>) {
   // 預設級數跟著使用者選的程度走：初級（N5〜N4）從 N5、進階（N3〜N2）從 N3
   const [lv, setLv] = useState<JlptLevel>(d.profile.startLevel === 'L3' ? 'N3' : 'N5');
   const [open, setOpen] = useState<string | null>(null);
-  const [allWords, setAllWords] = useState(false);
+  const [page, setPage] = useState(0);
   const now = today();
 
   const qs = questionsOf(lv);
   const points = pointsOf(lv);
   const words = wordsOf(lv);
-  // 先只露 6 個：16 個全攤開會把下面的重點整理推到兩三個畫面以外
-  const shownWords = allWords ? words : words.slice(0, 6);
+  // 分頁而不是「顯示全部」：一級 50 個全攤開，下面的重點整理會被推到七八個畫面以外
+  const pages = Math.ceil(words.length / WORDS_PER_PAGE);
+  const shownWords = words.slice(page * WORDS_PER_PAGE, (page + 1) * WORDS_PER_PAGE);
   const answered = qs.filter(q => q.id in d.progress.jlpt);
   const right = qs.filter(q => d.progress.jlpt[q.id] === true).length;
   const wrong = answered.length - right;
@@ -49,7 +50,7 @@ export default function JlptScreen({ navigation }: StackProps<'Jlpt'>) {
       <View style={{ marginTop: space.xl }}>
         <FolderTabs items={jlptLevels.map(id => ({
           key: id, label: id, sub: `${questionsOf(id).length} 題`, on: id === lv,
-          onPress: () => { setLv(id); setOpen(null); setAllWords(false); },
+          onPress: () => { setLv(id); setOpen(null); setPage(0); },
         }))} />
       </View>
 
@@ -119,12 +120,16 @@ export default function JlptScreen({ navigation }: StackProps<'Jlpt'>) {
               <SaveButton ja={w.ja} kana={w.kana} zh={w.zh} source={`日檢 ${w.level}`} compact />
             </View>
           ))}
-          {words.length > shownWords.length || allWords ? (
-            <Pressable tapId={allWords ? '日檢單字收起' : '日檢單字全部'} accessibilityRole="button"
-              onPress={() => setAllWords(!allWords)}
-              style={({ pressed }) => ({ borderTopWidth: 1, borderTopColor: t.line, paddingVertical: space.md, alignItems: 'center', opacity: pressed ? 0.6 : 1 })}>
-              <T variant="small" color={t.primary} style={{ fontWeight: '700' }}>{allWords ? '收起' : `顯示全部 ${words.length} 個`}</T>
-            </Pressable>
+          {pages > 1 ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs,
+              borderTopWidth: 1, borderTopColor: t.line, paddingVertical: space.md }}>
+              <PageButton icon="chevron-back" label="上一頁" disabled={page === 0} onPress={() => setPage(page - 1)} />
+              {/* 頁數多到排不下一行（每級超過 70 個）才退成「3 / 8」，現在 5 頁直接點數字比較快 */}
+              {pages <= 7 ? Array.from({ length: pages }, (_, i) => (
+                <PageButton key={i} label={`第 ${i + 1} 頁`} text={String(i + 1)} on={i === page} onPress={() => setPage(i)} />
+              )) : <T variant="small" color={t.sub} style={{ fontWeight: '700', marginHorizontal: space.sm }}>{`${page + 1} / ${pages}`}</T>}
+              <PageButton icon="chevron-forward" label="下一頁" disabled={page === pages - 1} onPress={() => setPage(page + 1)} />
+            </View>
           ) : null}
         </Card>
       ) : <T variant="small" color={t.faint}>這一級的單字還在準備中。</T>}
@@ -165,5 +170,24 @@ export default function JlptScreen({ navigation }: StackProps<'Jlpt'>) {
         </View>
       ) : <T variant="small" color={t.faint}>這一級的重點整理還在準備中。</T>}
     </Screen>
+  );
+}
+
+const WORDS_PER_PAGE = 10;
+
+/** 單字分頁的圓鈕。頁碼和箭頭共用一顆，大小一致排起來才整齊 */
+function PageButton({ label, text, icon, on, disabled, onPress }: {
+  label: string; text?: string; icon?: keyof typeof Ionicons.glyphMap; on?: boolean; disabled?: boolean; onPress: () => void;
+}) {
+  const t = useTheme();
+  return (
+    // 標籤帶頁碼，給固定 tapId：不然每一頁在後台都是一顆不同的按鈕
+    <Pressable tapId={icon ? `日檢單字${label}` : '日檢單字頁碼'} accessibilityRole="button" accessibilityLabel={label}
+      accessibilityState={{ selected: !!on, disabled: !!disabled }} disabled={disabled} onPress={onPress}
+      style={({ pressed }) => ({ width: 36, height: 36, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center',
+        backgroundColor: on ? t.primary : 'transparent', opacity: disabled ? 0.3 : pressed ? 0.6 : 1 })}>
+      {icon ? <Ionicons name={icon} size={18} color={t.sub} />
+        : <T variant="small" color={on ? '#FFFFFF' : t.sub} style={{ fontWeight: '700' }}>{text}</T>}
+    </Pressable>
   );
 }
