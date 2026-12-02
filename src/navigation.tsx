@@ -69,7 +69,7 @@ export type RootStack = {
   Jlpt: undefined;
   /** wrongOnly：只抽最近一次答錯的題目。section 不給就是整級混著出 */
   JlptQuiz: { level: JlptLevel; wrongOnly: boolean; section?: JlptSection };
-  /** 每日簽到＝抽籤。入口在首頁段位條下方（今天還沒抽時）和「我的」的連續學習卡 */
+  /** 每日簽到＝抽籤。入口在首頁功能一覽的「籤」（今天還沒抽時變金色）和「我的」的連續學習卡 */
   Omikuji: undefined;
 };
 export type Tabs = { Home: undefined; Course: undefined; Readings: undefined; AI: undefined; Words: undefined; Me: undefined };

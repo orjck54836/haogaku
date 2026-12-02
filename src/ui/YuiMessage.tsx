@@ -45,21 +45,54 @@ export function useYuiInbox() {
  *
  * 整張都能點，點了直接進對話；「稍後」只是收掉這一則，不是關掉功能。
  */
-export default function YuiMessage({ msg, where, onOpen, onDismiss }: {
+export default function YuiMessage({ msg, where, onOpen, onDismiss, compact }: {
   msg: InboxMsg;
   /** 分析用：首頁還是 AI 教練頁 */
   where: 'home' | 'ai';
   onOpen: () => void;
   onDismiss: () => void;
+  /**
+   * 一行的通知橫幅。首頁用：完整版約 210pt 高，疊在酒紅卡上面會把功能一覽整個推到第二屏。
+   * 手機的通知橫幅本來就只露一行，「有人傳訊息給你」的感覺不會因此變弱
+   */
+  compact?: boolean;
 }) {
   const t = useTheme();
 
   // 同一則在同一頁只記一次曝光；換了一則才再記
   useEffect(() => { track('inbox_shown', { kind: msg.kind, where }); }, [msg.id, where]);
 
+  const open = () => { track('inbox_open', { via: where, kind: msg.kind }); onOpen(); };
+
+  if (compact) return (
+    <Pressable tapId="ゆい訊息" accessibilityRole="button" accessibilityLabel={`ゆい傳來訊息：${msg.zh || msg.ja}。點一下回覆`}
+      onPress={open}
+      style={({ pressed }) => ({
+        flexDirection: 'row', alignItems: 'center', gap: space.md,
+        paddingVertical: space.sm, paddingLeft: space.sm, paddingRight: space.md,
+        borderRadius: radius.pill, backgroundColor: t.surface, opacity: pressed ? 0.85 : 1,
+      })}>
+      <View style={{ width: 40, height: 40, borderRadius: radius.pill, backgroundColor: t.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ fontFamily: fonts.serifMedium, fontSize: 18, color: t.primary }}>ゆ</Text>
+        <View style={{ position: 'absolute', top: 0, right: 0, width: 10, height: 10, borderRadius: 5,
+          backgroundColor: t.primary, borderWidth: 2, borderColor: t.surface }} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <T variant="caption" color={t.faint}>{`ゆい・${inboxTime(msg.deliverAt)}`}</T>
+        <Text numberOfLines={1} style={{ fontFamily: fonts.serifMedium, fontSize: 15, color: t.ink, marginTop: 1 }}>{msg.ja}</Text>
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 6, paddingHorizontal: 12,
+        borderRadius: radius.pill, backgroundColor: t.primary }}>
+        <Ionicons name="chatbubble" size={12} color={t.onPrimary} />
+        <T variant="small" color={t.onPrimary} style={{ fontWeight: '800' }}>回覆</T>
+      </View>
+      {/* 沒有「稍後」：一行放不下兩個動作。不想回就不點，訊息四天後自己過期，AI 分頁的紅點也還在 */}
+    </Pressable>
+  );
+
   return (
     <Pressable tapId="ゆい訊息" accessibilityRole="button" accessibilityLabel={`ゆい傳來訊息：${msg.zh || msg.ja}。點一下回覆`}
-      onPress={() => { track('inbox_open', { via: where, kind: msg.kind }); onOpen(); }}
+      onPress={open}
       style={({ pressed }) => ({
         flexDirection: 'row', gap: space.md,
         padding: space.lg, borderRadius: radius.lg, backgroundColor: t.surface,

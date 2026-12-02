@@ -5,7 +5,7 @@ import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  Screen, Sheet, T, Card, IconTile, RoundButton, Pill, ProgressDots, ProgressBar,
+  Screen, Sheet, T, Card, RoundButton, Pill, ProgressDots, ProgressBar,
   SectionTitle, StationSign, Rule,
 } from '../ui';
 import { TopBar, WineCard, BrandFooter } from '../ui/brand';
@@ -13,9 +13,8 @@ import { TopicThumb } from '../ui/seal';
 import ReviewCard from '../ui/ReviewCard';
 import { PlanButton } from '../ui/PlanButton';
 import { RankStrip } from '../ui/RankCard';
-import OmikujiStrip from '../ui/OmikujiStrip';
-import { photoFor, uiPhotos } from '../ui/images';
-import { useTheme, space, radius, fonts, type, tintedShadow } from '../theme';
+import { photoFor } from '../ui/images';
+import { useTheme, space, radius, fonts } from '../theme';
 import { useData } from '../state/data';
 import { nextLesson, lessonRef, recommendedTopics, topicProgress, collectionOf, collectionMeta } from '../content/curriculum';
 import { categories } from '../content/topics';
@@ -31,7 +30,8 @@ import { YUI_SCENARIO } from '../lib/inbox';
 import { consumeFirstLesson } from '../lib/firstRun';
 import { askReminderOnReturn } from '../lib/reminders';
 import { isReadingLesson } from '../content/readings';
-import { jlptQuestions, jlptPoints, typeCount } from '../content/jlpt';
+import { jlptQuestions, jlptPoints, isNewJlpt } from '../content/jlpt';
+import { today } from '../lib/date';
 
 /** 「新手三步」被按掉了。存手機不存 profile：理由同 follow.ts，這是提示狀態不是學習成果 */
 const STARTER_HIDDEN_KEY = 'starter-hidden-v1';
@@ -56,10 +56,6 @@ export default function HomeScreen() {
   const chatTopic = recs[0];
   const w = slang[todaySlangIndex()];
   const todayRead = readings[todayReadingIndex()];
-  // 讀物的排序：今日那篇排第一，其餘按原順序接在後面，已讀過的往後丟
-  const readList = [todayRead, ...readings.filter(r => r.id !== todayRead.id)]
-    .sort((a, b) => Number(progress.completed.includes(readingLessonId(a.id)))
-      - Number(progress.completed.includes(readingLessonId(b.id))));
   /**
    * 非主題的課屬於哪一個集合。
    *
@@ -73,6 +69,31 @@ export default function HomeScreen() {
   const tp = topicProgress(next.topic?.id ?? coll ?? 'basics', progress.completed);
   const goTab = (screen: string) => (nav as any).navigate('Tabs', { screen });
   const yui = useYuiInbox();
+  const jlptFresh = [...jlptPoints, ...jlptQuestions].some(x => isNewJlpt(x.added, today()));
+  const todayReadDone = progress.completed.includes(readingLessonId(todayRead.id));
+  const todayReadPhoto = photoFor(todayRead.photo);
+
+  /**
+   * 功能一覽。首頁原本把同一個功能放好幾次（下一堂課 ×3、複習 ×2、AI ×3、日檢 ×2），
+   * 區塊一多反而看不出「這個 App 有什麼」。改成一張八格的表，每個功能只出現一次，
+   * 「今天有事」用格子右上角的標記講（待複習數、日檢新題、籤還沒抽），
+   * 不再另外排一份「今日計畫」——那份清單的三列全是這裡和酒紅卡的重複。
+   *
+   * 底部分頁已經有的（主題、單字本、我的）不放；AI 和讀物雖然也有分頁還是放，
+   * 因為這張表要回答的是「能做什麼」，少了這兩個最有特色的會讓人以為沒有。
+   */
+  const features: FeatureItem[] = [
+    { kanji: '音', label: '五十音', onPress: () => nav.navigate('Topic', { topicId: 'basics' }) },
+    { kanji: '覚', label: '單字複習', badge: due ? String(due) : undefined, onPress: () => nav.navigate('Review') },
+    { kanji: '話', label: 'AI 會話', onPress: () => goTab('AI') },
+    { kanji: '検', label: '日檢考前', badge: jlptFresh ? '新' : undefined, onPress: () => nav.navigate('Jlpt') },
+    { kanji: '読', label: '日文讀物', onPress: () => goTab('Readings') },
+    { kanji: '流', label: '流行語', onPress: () => nav.navigate('Slang') },
+    // 籤沒抽時整格換金色：它原本是深色殼裡的一條，搬進來之後要靠顏色維持「今天第一件事」的份量
+    { kanji: '籤', label: '御神籤', badge: d.checkedInToday ? undefined : '抽', gold: !d.checkedInToday,
+      onPress: () => nav.navigate('Omikuji') },
+    { kanji: '榜', label: '排行榜', onPress: () => nav.navigate('Leaderboard') },
+  ];
 
   const open = () => next.lesson.kind === 'ai'
     ? nav.navigate('Chat', { scenarioId: next.lesson.scenarioId!, lessonId: next.lesson.id })
@@ -135,18 +156,10 @@ export default function HomeScreen() {
         <View style={{ marginTop: space.xs }}>
           <RankStrip xp={progress.xp} />
         </View>
-        {/* 今天還沒抽籤才出現，抽完就收起來：每天開 App 第一眼看到一件「按一下就有驚喜」的事。
-            放在段位條下面是因為兩條都在講 XP，而且都在深色殼裡、不會跟下面的彩卡搶顏色 */}
-        {!d.checkedInToday ? (
-          <View style={{ marginTop: space.sm }}>
-            <OmikujiStrip sure={(progress.checkins + 1) % 7 === 0} onPress={() => nav.navigate('Omikuji')} />
-          </View>
-        ) : null}
-
         {/* ゆい的訊息排在「下一站」上面：一則別人傳來的未讀訊息，比 App 推薦的下一課更讓人想點 */}
         {yui.msg ? (
           <View style={{ marginTop: space.lg }}>
-            <YuiMessage msg={yui.msg} where="home" onDismiss={yui.hide}
+            <YuiMessage compact msg={yui.msg} where="home" onDismiss={yui.hide}
               onOpen={() => nav.navigate('Chat', { scenarioId: YUI_SCENARIO, opener: { ja: yui.msg!.ja, zh: yui.msg!.zh } })} />
           </View>
         ) : null}
@@ -188,8 +201,7 @@ export default function HomeScreen() {
 
       {/* 白色面板，大圓角往上疊住酒紅卡 */}
       <Sheet>
-        {/* 新手三步排在白面板最上面：它是新的人唯一該看的東西，放在推薦下面會被當成又一個區塊。
-            出現時取代「今日計畫」：兩張都在叫你「完成一堂課」，並排只會讓人以為是兩件事 */}
+        {/* 新手三步排在白面板最上面：它是新的人唯一該看的東西，放在功能一覽下面會被當成又一個區塊 */}
         {/* SectionTitle 自帶區塊間距，放在面板頂端會多出一大段空白，用負邊距抵掉 */}
         {showStarter ? <View style={{ marginTop: -space.section, marginBottom: space.lg }}>
           <SectionTitle title={`新手三步 · 還剩 ${starterLeft} 步`} ja="はじめの一歩" action="先不用" onAction={hideStarter} />
@@ -206,14 +218,15 @@ export default function HomeScreen() {
               等第一堂課完成才出現——還沒有 XP 的時候叫人保存紀錄，他沒有東西可以保存 */}
           {a.isGuest && lessonsDone > 0 ? <BindCard placement="home" style={{ marginTop: space.md }} /> : null}
         </View> : null}
-        <View style={{ flexDirection: 'row', gap: space.md }}>
-          {/* 習字紙是淺色的，遮罩要比另外兩張重，不然白字浮不出來 */}
-          <IconTile kanji="音" label="五十音" photo={photoFor('basics') ?? undefined} photoScrim={0.56}
-            onPress={() => nav.navigate('Topic', { topicId: 'basics' })} />
-          <IconTile kanji="話" label="AI 教練" photo={uiPhotos.coach} onPress={() => goTab('AI')} />
-          <IconTile kanji="覚" label={due ? `複習 ${due}` : '複習'} photo={uiPhotos.review}
-            onPress={() => nav.navigate('Review')} />
-        </View>
+        {/* 功能一覽緊接在面板頂端：第一屏就要看得到 App 的全部家當。
+            一張白卡包八格，而不是八塊各自帶陰影的磚——八個浮起來的東西擠在一起就是「雜」 */}
+        <Card style={{ paddingVertical: space.lg, paddingHorizontal: space.sm }}>
+          {[features.slice(0, 4), features.slice(4)].map((row, i) => (
+            <View key={i} style={{ flexDirection: 'row', marginTop: i ? space.lg : 0 }}>
+              {row.map(f => <FeatureTile key={f.label} {...f} />)}
+            </View>
+          ))}
+        </Card>
 
         <SectionTitle title="為你推薦" ja="おすすめ" action="所有主題" onAction={() => goTab('Course')} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -space.xl }}
@@ -234,115 +247,52 @@ export default function HomeScreen() {
           })}
         </ScrollView>
 
-        {showStarter ? null : <>
-        <SectionTitle title="今日計畫" ja="きょうの予定" />
-        <Card tone="soft" style={{ paddingVertical: space.sm }}>
-          {/* 課名本身常常已經含單元名（平假名：あ行），再接一次會變「平假名・平假名：…」 */}
-          <PlanRow n="1" title="完成一堂課"
-            sub={next.lesson.title.startsWith(next.group) ? next.lesson.title : `${next.group}・${next.lesson.title}`}
-            onPress={open} />
-          <Rule />
-          <PlanRow n="2" title={due ? `複習 ${due} 個單字` : '單字都複習完了'}
-            sub={due ? '間隔複習，記得更久' : '收藏新單字會出現在這裡'}
-            onPress={due ? () => nav.navigate('Review') : undefined} done={!due} />
-          {chatTopic ? <>
-            <Rule />
-            <PlanRow n="3" title="AI 實戰會話" sub={`推薦：${chatTopic.title}`}
-              onPress={() => nav.navigate('Chat', { scenarioId: `t-${chatTopic.id}` })} />
-          </> : null}
-        </Card>
-        </>}
-
-        {/* 日檢考前專區。放在今日計畫和讀物之間：還在第二、三屏，
-            擺到頁尾會被整個滑過去（方案入口和排行榜都踩過） */}
-        <SectionTitle title="日檢考前" ja="にほんごのうりょくしけん" action="進入專區" onAction={() => nav.navigate('Jlpt')} />
-        {/* 數字列的樣式：一張白卡橫排四格，小字標籤在上、大數字在下。
-            比一行「26 題」更像「這裡有一整個題庫」，而且最後一格是他自己的成績，點進來有理由。
-            後面那圈是酒紅的同色陰影當光暈（沒有漸層套件，見 CLAUDE.md） */}
-        <Card tapId="日檢專區入口" onPress={() => nav.navigate('Jlpt')} accessibilityLabel="日檢考前專區"
-          style={{ ...tintedShadow(t.primary, 'xl'), paddingVertical: space.xl, paddingHorizontal: space.md }}>
-          <View style={{ flexDirection: 'row' }}>
-            {[
-              { label: '級數', value: 'N5–1' },
-              { label: '重點', value: String(jlptPoints.length) },
-              { label: '模擬題', value: String(jlptQuestions.length) },
-              { label: '我答對', value: String(Object.values(progress.jlpt).filter(Boolean).length) },
-            ].map(x => (
-              <View key={x.label} style={{ flex: 1, alignItems: 'center' }}>
-                <T variant="caption" color={t.sub} style={{ fontWeight: '600', letterSpacing: 0.5 }}>{x.label}</T>
-                <Text style={{ fontSize: 24, fontWeight: '800', letterSpacing: -0.8, color: t.heading, marginTop: 4 }}
-                  numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{x.value}</Text>
-              </View>
-            ))}
-          </View>
-          <T variant="caption" color={t.faint} style={{ textAlign: 'center', marginTop: space.lg }}>
-            {`${typeCount} 種正式題型・每天持續新增`}
-          </T>
-        </Card>
-
-        {/* 讀物。課程是一句一句練，讀物是一次讀一段——
-            放在流行語前面，因為它需要的時間比較長，該在使用者還有耐心的位置 */}
-        {/* 夾在兩段內容中間：頁尾會被整個滑過去（方案入口和排行榜都踩過） */}
+        {/* 評價卡夾在兩段內容中間：放頁尾會被整個滑過去（方案入口和排行榜都踩過） */}
         <ReviewCard placement="list" style={{ marginTop: space.section }} />
 
-        <SectionTitle title="日文小品" ja="よみもの" action={`全部 ${readings.length} 篇`}
-          onAction={() => goTab('Readings')} />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -space.xl }}
-          contentContainerStyle={{ paddingHorizontal: space.xl, gap: space.md, paddingVertical: 4 }}>
-          {readList.slice(0, 6).map(r => {
-            const read = progress.completed.includes(readingLessonId(r.id));
-            const photo = photoFor(r.photo);
-            return (
-              <Card key={r.id} onPress={() => nav.navigate('Reading', { readingId: r.id })}
-                accessibilityLabel={r.titleZh} style={{ width: 208, padding: space.sm }}>
-                <View style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: radius.lg, overflow: 'hidden',
-                  justifyContent: 'flex-end', backgroundColor: t.shell }}>
-                  {photo ? <>
-                    <Image source={photo} resizeMode="cover"
-                      style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' }} />
-                    <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(20,16,18,0.44)' }} />
-                  </> : null}
-                  <View style={{ position: 'absolute', top: space.sm, left: space.sm, flexDirection: 'row', gap: 4 }}>
-                    {r.id === todayRead.id ? <Pill icon="today" label="今日" color="#231A08" bg={t.gold} /> : null}
-                    {read ? <Pill icon="checkmark" label="讀過" color="#FFFFFF" bg="rgba(31,122,76,0.92)" /> : null}
-                  </View>
-                  <View style={{ padding: space.md }}>
-                    {/* 和讀物列表同一個理由：長標題縮字級，不要截成「…」 */}
-                    <Text style={{ fontSize: 18, fontFamily: fonts.serif, color: '#FFFFFF' }}
-                      numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{r.title}</Text>
-                  </View>
-                </View>
-                <View style={{ paddingHorizontal: space.xs, paddingTop: space.md, paddingBottom: space.xs }}>
-                  <T variant="heading" numberOfLines={1}>{r.titleZh}</T>
-                  <T variant="caption" color={t.sub} style={{ marginTop: 3 }} numberOfLines={2}>{r.hook}</T>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.sm }}>
-                    <Pill label={genreLabels[r.genre]} color={t.primary} bg={t.primarySoft} />
-                    <T variant="caption" color={t.faint}>{r.minutes} 分鐘</T>
-                  </View>
-                </View>
-              </Card>
-            );
-          })}
-        </ScrollView>
+        {/* 「今日」只放每天會換的兩樣：今日讀物和今日流行語。
+            讀物原本是六張橫捲卡，但讀物分頁就是那份清單；首頁只需要告訴他「今天這篇」 */}
+        <SectionTitle title="今日精選" ja="きょうの一品" />
+        <Card tapId="今日讀物" onPress={() => nav.navigate('Reading', { readingId: todayRead.id })}
+          accessibilityLabel={`今日讀物 ${todayRead.titleZh}`} style={{ padding: space.sm }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+            {/* 照片的外層 View 給確定寬高：Image 只下 inset 會照原圖尺寸放大成局部特寫（CLAUDE.md） */}
+            <View style={{ width: 84, height: 84, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: t.shell,
+              alignItems: 'center', justifyContent: 'center' }}>
+              {todayReadPhoto ? <Image source={todayReadPhoto} resizeMode="cover"
+                style={{ position: 'absolute', top: 0, left: 0, width: 84, height: 84 }} /> : null}
+              {/* 沒照片才壓字：有照片時再疊一個「読」等於同一件事講兩次 */}
+              {todayReadPhoto ? null : <Text style={{ fontFamily: fonts.serif, fontSize: 24, color: '#FFFFFF' }}>読</Text>}
+            </View>
+            <View style={{ flex: 1, paddingRight: space.sm }}>
+              <View style={{ flexDirection: 'row', gap: 4 }}>
+                <Pill label={genreLabels[todayRead.genre]} color={t.primary} bg={t.primarySoft} />
+                {todayReadDone ? <Pill icon="checkmark" label="讀過" color={t.success} bg={t.successSoft} /> : null}
+              </View>
+              <T variant="heading" style={{ marginTop: 6 }} numberOfLines={1}>{todayRead.titleZh}</T>
+              <T variant="caption" color={t.sub} style={{ marginTop: 2 }} numberOfLines={1}>
+                {`${todayRead.title}・${todayRead.minutes} 分鐘`}
+              </T>
+            </View>
+          </View>
+        </Card>
 
-        {/* 流行語一共 100 個、每天換一個。標題講總量，「今日」掛在卡片上，
-            這樣點進去看到全部的數量才不會覺得跟標題對不起來 */}
-        <SectionTitle title="流行語" ja="はやりことば" action={`全部 ${slang.length} 個`} onAction={() => nav.navigate('Slang')} />
-        <Card tapId="今日流行語" onPress={() => nav.navigate('Slang')} accessibilityLabel={`今日的流行語 ${w.word}`} raised>
+        {/* 流行語一共 100 個、每天換一個 */}
+        <Card tapId="今日流行語" onPress={() => nav.navigate('Slang')} accessibilityLabel={`今日的流行語 ${w.word}`}
+          style={{ marginTop: space.md }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <View style={{ flex: 1 }}>
               {/* Pill 要包一層 row，不然在直向容器裡會被拉成整行寬 */}
               <View style={{ flexDirection: 'row' }}>
-                <Pill icon="today" label="今日" color={t.primary} bg={t.primarySoft} />
+                <Pill icon="today" label="今日流行語" color={t.primary} bg={t.primarySoft} />
               </View>
-              <T style={{ fontSize: 30, fontFamily: fonts.serifRegular, color: t.heading, lineHeight: 40, marginTop: space.sm }}>{w.word}</T>
+              <T style={{ fontSize: 28, fontFamily: fonts.serifRegular, color: t.heading, lineHeight: 38, marginTop: space.sm }}>{w.word}</T>
               {w.kana ? <T style={{ fontSize: 15, fontFamily: fonts.serifRegular }} color={t.primary}>{w.kana}</T> : null}
-              <T variant="caption" color={t.faint}>{w.reading}</T>
             </View>
             <RoundButton icon="arrow-forward" size={40} bg={t.surface2} onPress={() => nav.navigate('Slang')} accessibilityLabel="看更多流行語" />
           </View>
-          <T variant="body" color={t.ink} style={{ marginTop: space.md, fontWeight: '600' }}>{w.meaning}</T>
-          <View style={{ backgroundColor: t.surface2, borderRadius: radius.sm, padding: space.md, marginTop: space.md }}>
+          <T variant="body" color={t.ink} style={{ marginTop: space.sm, fontWeight: '600' }}>{w.meaning}</T>
+          <View style={{ backgroundColor: t.surface2, borderRadius: radius.lg, padding: space.md, marginTop: space.md }}>
             <T style={{ fontFamily: fonts.serifRegular, fontSize: 15, color: t.ink }}>{w.example}</T>
             <T variant="caption" color={t.sub} style={{ marginTop: 3 }}>{w.exampleZh}</T>
           </View>
@@ -356,7 +306,36 @@ export default function HomeScreen() {
   );
 }
 
-/** 今日計畫的一列 */
+type FeatureItem = { kanji: string; label: string; onPress: () => void; badge?: string; gold?: boolean };
+
+/**
+ * 功能一覽的一格：明體漢字章＋下面一行標籤。
+ * 不用照片磚（IconTile）：八張照片排在一起每格都在搶眼，正好是「雜」的來源；
+ * 照片留給酒紅卡的站名牌和讀物，這裡只要掃得過去。
+ */
+function FeatureTile({ kanji, label, onPress, badge, gold }: FeatureItem) {
+  const t = useTheme();
+  return (
+    <Pressable tapId={`首頁功能｜${label}`} accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
+      style={({ pressed }) => ({ flex: 1, alignItems: 'center', opacity: pressed ? 0.6 : 1 })}>
+      <View style={{ width: 54, height: 54, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center',
+        backgroundColor: gold ? t.gold : t.surface2 }}>
+        <Text style={{ fontFamily: fonts.serif, fontSize: 23, color: gold ? '#231A08' : t.ink, includeFontPadding: false }}>{kanji}</Text>
+        {badge ? (
+          <View style={{ position: 'absolute', top: -3, right: -6, minWidth: 20, height: 20, paddingHorizontal: 5,
+            borderRadius: radius.pill, backgroundColor: t.primary, alignItems: 'center', justifyContent: 'center',
+            borderWidth: 2, borderColor: t.surface }}>
+            <Text style={{ color: '#FFFFFF', fontSize: 10, fontWeight: '800' }}>{badge}</Text>
+          </View>
+        ) : null}
+      </View>
+      <Text style={{ marginTop: 7, fontSize: 12, fontWeight: '600', color: t.ink, letterSpacing: -0.2 }}
+        numberOfLines={1}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** 新手三步的一列 */
 function PlanRow({ n, title, sub, onPress, done }: { n: string; title: string; sub: string; onPress?: () => void; done?: boolean }) {
   const t = useTheme();
   return (
