@@ -77,11 +77,29 @@ const arr = (items: unknown) => ({ type: 'array', items });
 
 export const chatSchema = obj({
   reply: str, reading: str, replyZh: str,
+  // 先講做對的地方再講要改的：初學者被連改幾句就不敢開口了，稱讚是讓他說下一句的燃料
+  praise: str,
   correction: { anyOf: [{ type: 'null' }, obj({ corrected: str, explanation: str })] },
   hints: arr(obj({ ja: str, zh: str })),
+  // 填空句型：介於「照念整句」和「自己造句」之間的那一階。只給整句提示的話，
+  // 初學者只會照念，永遠跨不到自己說——填一格自己的資訊就是最小的一步
+  frame: obj({ ja: str, zh: str, options: arr(str) }),
   missionComplete: { type: 'boolean' },
   // 下次由ゆい主動傳的訊息。每則回覆都帶，手機只留最後一則——
   // 使用者什麼時候離開沒有人知道，等到離開才另外叫一次 AI 要多付一整次的錢
+  followUp: obj({ ja: str, zh: str }),
+});
+
+/**
+ * 拆成兩段的會話（見 index.ts aiChat 的 mode）。
+ * 第一段只產使用者在等的那一句，要快；第二段的稱讚、糾正、提示在他讀回覆時才在背景產。
+ */
+export const chatReplySchema = obj({ reply: str, reading: str, replyZh: str, missionComplete: { type: 'boolean' } });
+export const chatCoachSchema = obj({
+  praise: str,
+  correction: { anyOf: [{ type: 'null' }, obj({ corrected: str, explanation: str })] },
+  hints: arr(obj({ ja: str, zh: str })),
+  frame: obj({ ja: str, zh: str, options: arr(str) }),
   followUp: obj({ ja: str, zh: str }),
 });
 

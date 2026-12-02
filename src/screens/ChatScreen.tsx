@@ -8,22 +8,38 @@ import SaveButton from '../ui/SaveButton';
 import { useTheme, space, radius } from '../theme';
 import { useData, goalLabel } from '../state/data';
 import { scenarioById } from '../content/scenarios';
-import { aiChat, aiReport, warmChat, ChatMsg, ChatReply } from '../lib/ai';
+import { aiChatReply, aiCoach, aiReport, warmChat, ChatMsg, ChatReply } from '../lib/ai';
 import { track } from '../lib/analytics';
-import { speakJa, stopSpeech, cacheAudio, getSpeechRate } from '../lib/speech';
+import { speakJa, stopSpeech, cacheAudio } from '../lib/speech';
 import { startListening, speechInputAvailable } from '../lib/stt';
 import { StackProps } from '../navigation';
 import { CHAT_XP, rankOf } from '../lib/rank';
 import { chatMemory } from '../lib/reports';
 import { isReadingLesson } from '../content/readings';
+import { openingHints } from '../content/openingHints';
 import { addDoc, collection } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 
 type Bubble =
   | { id: string; from: 'ai'; ja: string; reading?: string; zh: string }
-  | { id: string; from: 'me'; text: string; correction?: ChatReply['correction'] };
+  | { id: string; from: 'me'; text: string; correction?: ChatReply['correction']; praise?: string; first?: boolean };
 
 const MAX_TURNS = 12;
+
+/**
+ * 沒有假名就當成他用中文說的。
+ * 用中文回答是被允許的（不會的就先講中文），但畫面要換一種說法：
+ * 那不是「說錯了要改」，是「這句日文可以這樣說」——對初學者這兩句話的重量差很多。
+ */
+const hasKana = (x: string) => /[\u3040-\u30ff]/.test(x);
+
+/**
+ * 卡住多久才輕推一下。
+ * 太短像在催；太長的話人已經放棄、滑掉 App 了。15 秒約是看完回覆、想一下還是想不出來的時間
+ */
+const NUDGE_MS = 15_000;
+/** 一場最多推兩次：每句都推就變成在監視他 */
+const MAX_NUDGES = 2;
 
 export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
   const t = useTheme();
@@ -73,7 +89,18 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
 
   const [bubbles, setBubbles] = useState<Bubble[]>(opening ? [{ id: 'open', from: 'ai', ja: opening, zh: openingZh }] : []);
   const [history, setHistory] = useState<ChatMsg[]>(opening ? [{ role: 'assistant', content: opening }] : []);
-  const [hints, setHints] = useState<{ ja: string; zh: string }[]>([]);
+  // 用固定開場白時，第一句的提示是手寫的（見 content/openingHints）；
+  // 從ゆい的訊息進來的開場是 AI 寫的，沒有對應的提示
+  const firstHints = !opener && opening ? openingHints[scenario.id.replace(/^t-/, '')] : undefined;
+  const [hints, setHints] = useState<{ ja: string; zh: string }[]>(firstHints?.hints ?? []);
+  const [frame, setFrame] = useState<ChatReply['frame'] | null>(firstHints?.frame ?? null);
+  const [frameOpen, setFrameOpen] = useState(false);
+  const [nudge, setNudge] = useState(false);
+  /** 第二段（稱讚、糾正、提示）還在產。回覆已經出來了，這段不擋輸入 */
+  const [coaching, setCoaching] = useState(false);
+  /** 每送一句加一。第二段回來時對不上就是使用者已經送了下一句，那份提示是舊的 */
+  const turnSeq = useRef(0);
+  const nudges = useRef(0);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [reporting, setReporting] = useState(false);
@@ -159,21 +186,67 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
     return () => { stopSpeech(); stopRef.current?.(); };
   }, []);
 
+  /**
+   * 第二段：在背景要稱讚、糾正和提示。
+   *
+   * 不 await 在送出流程裡：回覆一出來就讓他讀、讓他聽，這段大約在他讀完時補上。
+   * 失敗就算了——對話照常進行，只是這句沒有提示；跳錯誤框會把一段順暢的對話打斷。
+   */
+  function coach(msgs: ChatMsg[], myId?: string) {
+    const seq = ++turnSeq.current;
+    setCoaching(true);
+    aiCoach(scenario, level, msgs, learner)
+      .then(c => {
+        if (myId) {
+          setBubbles(b => b.map(x => (x.id === myId && x.from === 'me'
+            ? { ...x, correction: c.correction, praise: c.praise || undefined } : x)));
+        }
+        if (c.followUp) followUp.current = c.followUp;
+        // 他已經送出下一句的話，這份提示回應的是上一句，放上去只會對不上
+        if (seq !== turnSeq.current) return;
+        setHints(c.hints ?? []);
+        setFrame(c.frame ?? null);
+      })
+      .catch(e => console.warn('aiCoach failed', e))
+      .finally(() => { if (seq === turnSeq.current) setCoaching(false); });
+  }
+
   /** 沒有預設開場白的情境，由 AI 依角色先開口 */
   async function openWithAI() {
     setBusy(true);
     try {
-      const r = await aiChat(scenario, level, [], { voice, rate: getSpeechRate() }, learner);
+      const r = await aiChatReply(scenario, level, [], learner);
       d.setAiRemaining(r.remaining);
-      setHistory([{ role: 'assistant', content: r.reply }]);
+      const msgs: ChatMsg[] = [{ role: 'assistant', content: r.reply }];
+      setHistory(msgs);
       setBubbles([{ id: 'open', from: 'ai', ja: r.reply, reading: r.reading || undefined, zh: r.replyZh }]);
-      setHints(r.hints ?? []);
-      if (r.followUp) followUp.current = r.followUp;
-      play('open', r.reply, r.audio);
+      play('open', r.reply);
+      coach(msgs);
     } catch (e: any) {
       Alert.alert('無法開始會話', e.message, [{ text: '返回', onPress: () => navigation.goBack() }]);
     } finally { setBusy(false); }
   }
+
+  /**
+   * 卡住時輕推一下。
+   *
+   * 初學者不說話，多半不是不想說，是不知道第一個字怎麼起頭；就這樣盯著畫面，下一步就是滑掉 App。
+   * 推的是固定的一段字，不叫 AI：要花錢、要等的東西不能拿來救「已經在猶豫」的人。
+   * 不放進 history：那是給他看的，不是對話的一部分，送給 AI 只會讓角色接不上。
+   */
+  const waitingForMe = !busy && !coaching && !listening && !input && history.length > 0
+    && history[history.length - 1].role === 'assistant' && !leaving.current;
+  useEffect(() => {
+    if (!waitingForMe || nudges.current >= MAX_NUDGES || userTurns >= MAX_TURNS) return;
+    const id = setTimeout(() => {
+      nudges.current += 1;
+      setNudge(true);
+      track('chat_nudge', { scenario: scenario.id, turn: userTurns });
+    }, NUDGE_MS);
+    return () => clearTimeout(id);
+  }, [waitingForMe, history.length]);
+  // 開始打字或收音就收起來：他已經動起來了，提示留著只是擋畫面
+  useEffect(() => { if (input || listening) setNudge(false); }, [input, listening]);
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -203,23 +276,24 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
     if (userTurns >= MAX_TURNS) return Alert.alert('這場會話已經很充實了', '按右上角「結束並分析」看看你的表現吧');
     const myId = `me-${Date.now()}`;
     const nextHistory: ChatMsg[] = [...history, { role: 'user', content: msg }];
-    setBubbles(b => [...b, { id: myId, from: 'me', text: msg }]);
+    // 第一句說出口的慶祝在送出當下就出現，不等 AI：那一刻是他自己做到的，跟回覆快慢無關。
+    // 沒有假名（打中文、英文）不算，見 hasKana
+    setBubbles(b => [...b, { id: myId, from: 'me', text: msg, first: userTurns === 0 && hasKana(msg) }]);
     setHistory(nextHistory);
-    setInput(''); setHints([]); setBusy(true);
+    setInput(''); setHints([]); setFrame(null); setFrameOpen(false); setNudge(false); setBusy(true);
+    // 上一句的第二段可能還沒回來：作廢它，不然它會在等回覆的時候把舊提示放回畫面
+    turnSeq.current++; setCoaching(false);
     if (userTurns === 0) track('chat_first_send', { scenario: scenario.id, inbox: !!opener });
     try {
-      const r = await aiChat(scenario, level, nextHistory, { voice, rate: getSpeechRate() }, learner);
+      const r = await aiChatReply(scenario, level, nextHistory, learner);
       d.setAiRemaining(r.remaining);
       const aiId = `ai-${Date.now()}`;
-      setHistory(h => [...h, { role: 'assistant', content: r.reply }]);
-      setBubbles(b => [
-        ...b.map(x => (x.id === myId && x.from === 'me' ? { ...x, correction: r.correction } : x)),
-        { id: aiId, from: 'ai', ja: r.reply, reading: r.reading || undefined, zh: r.replyZh },
-      ]);
-      setHints(r.hints ?? []);
-      if (r.followUp) followUp.current = r.followUp;
-      play(aiId, r.reply, r.audio);
+      const withReply: ChatMsg[] = [...nextHistory, { role: 'assistant', content: r.reply }];
+      setHistory(withReply);
+      setBubbles(b => [...b, { id: aiId, from: 'ai', ja: r.reply, reading: r.reading || undefined, zh: r.replyZh }]);
+      play(aiId, r.reply);
       if (r.missionComplete && !missionDone) setMissionDone(true);
+      coach(withReply, myId);
     } catch (e: any) {
       // 失敗時把這句退回輸入框
       setBubbles(b => b.filter(x => x.id !== myId));
@@ -359,19 +433,43 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
         </View>
       );
     }
+    const zh = !hasKana(item.text);
+    const fixId = `${item.id}-fix`;
     return (
       <View style={{ alignSelf: 'flex-end', maxWidth: '86%', marginBottom: space.md }}>
         <View style={{ backgroundColor: t.primary, borderRadius: radius.lg, borderTopRightRadius: 6, padding: space.md }}>
           <T style={{ fontSize: 16, lineHeight: 24 }} color={t.onPrimary}>{item.text}</T>
         </View>
+        {/* 稱讚排在糾正**上面**：先知道哪裡做對了，再看要改的那一處，被改的感覺會輕很多 */}
+        {/* 沒有假名就不顯示稱讚：實測打英文時模型會去稱讚一句「他沒說過的日文」（它自己翻出來的那句），
+            那是假的鼓勵。這種情況下面的「日文可以這樣說」就是給他的回應 */}
+        {!zh && (item.praise || item.first) ? (
+          <View style={{ backgroundColor: t.successSoft, borderRadius: radius.md, padding: space.md, marginTop: 6 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Ionicons name={item.first ? 'trophy' : 'thumbs-up'} size={14} color={t.success} />
+              <T variant="caption" color={t.success} style={{ fontWeight: '800' }}>{item.first ? '第一句說出口了！' : '這裡很棒'}</T>
+            </View>
+            {item.praise ? <T variant="small" style={{ marginTop: 4, lineHeight: 19 }}>{item.praise}</T> : null}
+          </View>
+        ) : null}
         {item.correction ? (
           <View style={{ backgroundColor: t.warningSoft, borderRadius: radius.md, padding: space.md, marginTop: 6 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                <Ionicons name="sparkles" size={14} color={t.warning} />
-                <T variant="caption" color={t.warning}>更自然的說法</T>
+                <Ionicons name={zh ? 'language' : 'sparkles'} size={14} color={t.warning} />
+                {/* 不寫「錯誤」「糾正」：初學者看到的是「也可以這樣說」，不是被扣分 */}
+                <T variant="caption" color={t.warning}>{zh ? '日文可以這樣說' : '也可以這樣說'}</T>
               </View>
-              <SaveButton ja={item.correction.corrected} zh={item.correction.explanation} source={`AI 糾正：${scenario.title}`} compact color={t.warning} />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+                {/* 讓他聽一次再跟著念：用中文回答的人最需要的就是「這句日文聽起來怎樣」 */}
+                <Pressable tapId="聽更自然的說法" accessibilityRole="button" accessibilityLabel="播放這句"
+                  onPress={() => play(fixId, item.correction!.corrected)} hitSlop={8}
+                  style={{ width: 20, height: 20, alignItems: 'center', justifyContent: 'center' }}>
+                  {loadingVoice === fixId ? <ActivityIndicator size="small" color={t.warning} />
+                    : <Ionicons name="volume-high-outline" size={18} color={t.warning} />}
+                </Pressable>
+                <SaveButton ja={item.correction.corrected} zh={item.correction.explanation} source={`AI 糾正：${scenario.title}`} compact color={t.warning} />
+              </View>
             </View>
             <T style={{ fontWeight: '700', marginTop: 4 }}>{item.correction.corrected}</T>
             <T variant="small" color={t.sub} style={{ marginTop: 4, lineHeight: 19 }}>{item.correction.explanation}</T>
@@ -434,7 +532,59 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <ActivityIndicator size="small" color={t.sub} /><T variant="caption" color={t.sub}>對方正在回覆…</T>
             </View>
+          ) : nudge ? (
+            <View style={{ alignSelf: 'center', maxWidth: '92%', backgroundColor: t.surface2, borderRadius: radius.lg, padding: space.md, flexDirection: 'row', gap: space.sm }}>
+              <Ionicons name="leaf-outline" size={16} color={t.sub} style={{ marginTop: 1 }} />
+              <View style={{ flex: 1 }}>
+                <T variant="small" style={{ fontWeight: '700' }}>{'慢慢來，說錯也沒關係'}</T>
+                <T variant="caption" color={t.sub} style={{ marginTop: 2, lineHeight: 18 }}>
+                  {frame ? '試試下面的填空句，只要選一個詞就好。打中文也可以喔' : '點下面的句子就能直接用。不會的話打中文也可以喔'}
+                </T>
+              </View>
+            </View>
           ) : undefined} />
+
+        {coaching && !hints.length && !frame ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginHorizontal: space.lg, marginBottom: space.sm }}>
+            <ActivityIndicator size="small" color={t.faint} />
+            <T variant="caption" color={t.faint}>正在幫你想下一句可以怎麼說…</T>
+          </View>
+        ) : null}
+
+        {/* 填空句型：照念整句（下面那排）和自己造句之間的那一階。
+            選一個詞就送得出一句「有自己資訊」的日文，是從照念跨到自己說的最小一步 */}
+        {frame && !busy ? (
+          <View style={{ marginHorizontal: space.lg, marginBottom: space.sm }}>
+            <Pressable tapId="填空句型" accessibilityRole="button" accessibilityLabel="填空句型"
+              onPress={() => { setFrameOpen(o => !o); if (!frameOpen) track('chat_frame_open', { scenario: scenario.id }); }}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: t.primarySoft,
+                borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 8 }}>
+              <T variant="caption" color={t.primary} style={{ fontWeight: '800' }}>填空</T>
+              <View style={{ flex: 1 }}>
+                <T variant="small" style={{ fontWeight: '600', lineHeight: 20 }} numberOfLines={1}>{frame.ja}</T>
+                <T variant="caption" color={t.faint} style={{ lineHeight: 17 }} numberOfLines={1}>{frame.zh}</T>
+              </View>
+              <Ionicons name={frameOpen ? 'chevron-down' : 'chevron-forward'} size={16} color={t.primary} />
+            </Pressable>
+            {frameOpen ? (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm }}>
+                {frame.options.map(o => (
+                  <Pressable tapId="填空選項" key={o} accessibilityRole="button"
+                    onPress={() => { setInput(frame.ja.replace('＿＿', o)); setFrameOpen(false); track('chat_frame_use', { scenario: scenario.id }); }}
+                    style={{ backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6 }}>
+                    <T variant="small" style={{ fontWeight: '600' }}>{o}</T>
+                  </Pressable>
+                ))}
+                {/* 選項裡沒有他要的：把句型放進輸入框讓他自己改那一格 */}
+                <Pressable tapId="填空自己填" accessibilityRole="button"
+                  onPress={() => { setInput(frame.ja.replace('＿＿', '')); setFrameOpen(false); }}
+                  style={{ borderWidth: 1, borderColor: t.primary, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6 }}>
+                  <T variant="small" color={t.primary} style={{ fontWeight: '700' }}>自己填</T>
+                </Pressable>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
 
         {hints.length ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
@@ -442,7 +592,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
             style={{ flexGrow: 0, flexShrink: 0 }}
             contentContainerStyle={{ paddingHorizontal: space.lg, gap: space.sm, paddingBottom: space.sm, alignItems: 'center' }}>
             {missionDone ? <Pill icon="checkmark-circle" label="任務完成" color={t.success} bg={t.successSoft} /> : null}
-            <Pill icon="bulb-outline" label="可以這樣說" color={t.sub} bg={t.surface2} />
+            <Pill icon="bulb-outline" label="照著說" color={t.sub} bg={t.surface2} />
             {hints.map(h => (
               <Pressable tapId="提示句" key={h.ja} accessibilityRole="button" onPress={() => setInput(h.ja)}
                 style={{ backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 8, maxWidth: 260 }}>

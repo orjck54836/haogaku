@@ -8,8 +8,12 @@ export type ChatReply = {
   reply: string;
   reading: string;
   replyZh: string;
+  /** 學習者最後一句做得好的地方（繁中一句）。舊版後端沒有，整句中文時是空字串 */
+  praise?: string;
   correction: { corrected: string; explanation: string } | null;
   hints: { ja: string; zh: string }[];
+  /** 填空句型：ja 裡有一格「＿＿」，options 是填得進去的詞。舊版後端沒有 */
+  frame?: { ja: string; zh: string; options: string[] };
   missionComplete: boolean;
   remaining: number;
   /** 回覆的語音（base64 MP3），後端產生失敗時沒有 */
@@ -87,6 +91,25 @@ export const aiChat = (
   scenario: Scenario, level: LevelId, messages: ChatMsg[],
   speech?: { voice: 'female' | 'male'; rate: number }, learner?: Learner,
 ) => call<ChatReply>('aiChat', { scenario: pick(scenario), level, messages, ...(speech ?? {}), learner });
+
+/**
+ * 拆段會話的第一段：只拿角色的回覆，不帶語音（手機自己叫 aiSpeak，文字就不用等合成）。
+ * 稱讚、糾正、提示走 aiCoach，在使用者讀回覆的時候才在背景產。原因見後端 aiChat 的 mode。
+ */
+export type ChatReplyOnly = Pick<ChatReply, 'reply' | 'reading' | 'replyZh' | 'missionComplete' | 'remaining'>;
+export const aiChatReply = (scenario: Scenario, level: LevelId, messages: ChatMsg[], learner?: Learner) =>
+  call<ChatReplyOnly>('aiChat', { mode: 'reply', scenario: pick(scenario), level, messages, learner });
+
+/**
+ * 第二段。messages 要以角色剛產出的那句結尾。
+ * 不扣額度；只送最近 6 則和常錯／單字本，後端用不到其他記憶（省 input token）。
+ */
+export type ChatCoach = Pick<ChatReply, 'praise' | 'correction' | 'hints' | 'frame' | 'followUp'>;
+export const aiCoach = (scenario: Scenario, level: LevelId, messages: ChatMsg[], learner?: Learner) =>
+  call<ChatCoach>('aiChat', {
+    mode: 'coach', scenario: pick(scenario), level, messages: messages.slice(-6),
+    learner: learner ? { weak: learner.weak, words: learner.words } : undefined,
+  });
 
 /** 打開會話頁時先叫醒後端（不扣額度、不呼叫 AI）。失敗不要緊：第一句照樣送得出去，只是多等冷啟動 */
 export const warmChat = () => { httpsCallable(functions, 'aiChat')({ warm: true }).catch(() => {}); };
