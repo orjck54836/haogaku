@@ -296,6 +296,9 @@ async function readYui(): Promise<InboxMsg | null> {
 let lastYui = '';
 /** 訊息變了（新的一則、讀掉了）就重排。data.tsx 在 inbox 變動時呼叫 */
 export async function setYuiReminder(m: InboxMsg | null) {
+  // 每日問候不進推播：它是依開 App 當下的時段寫的（「おはよう」），排到晚上的提醒會很怪，
+  // 而且會擠掉那天點名下一堂課的那則。它只在 App 裡等著
+  if (m?.kind === 'daily') m = null;
   const key = m ? m.id : '';
   if (key === lastYui) return;
   lastYui = key;

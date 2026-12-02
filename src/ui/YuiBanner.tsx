@@ -43,7 +43,8 @@ export default function YuiBanner({ route, onOpen }: { route: string | null; onO
   };
 
   useEffect(() => {
-    if (!msg || quiet || shown.has(msg.id)) return;
+    // 每日問候不滑橫幅：每天第一次開 App 都被一條橫幅蓋住頂端太吵，浮標上的未讀數就夠了
+    if (!msg || msg.kind === 'daily' || quiet || shown.has(msg.id)) return;
     shown.add(msg.id);
     setCurrent(msg);
     track('inbox_shown', { kind: msg.kind, where: 'banner' });

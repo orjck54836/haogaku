@@ -31,7 +31,7 @@ import { isReadingLesson, readingById } from '../content/readings';
 import { lessonRef } from '../content/curriculum';
 import { track, setUserProps } from '../lib/analytics';
 import { practicedToday, reminderHour, setYuiReminder, setStreakReminder } from '../lib/reminders';
-import { InboxMsg, nextDelivery, parseInbox, YUI_SCENARIO, yuiEventFor, EVENT_DELAY_MS, INBOX_TTL_MS } from '../lib/inbox';
+import { InboxMsg, nextDelivery, parseInbox, YUI_SCENARIO, yuiEventFor, yuiDailyFor, EVENT_DELAY_MS, INBOX_TTL_MS } from '../lib/inbox';
 import { scenarioById } from '../content/scenarios';
 import { PlanId, planById, guestLimits } from '../content/plans';
 import { SavedReport, addReport, trimReports, makeReport, retentionOf, fetchReports, pushReport, dropReport, pruneReports, ChatNote, addChatNote } from '../lib/reports';
@@ -97,6 +97,8 @@ export type Progress = {
    * 一天最多一則：一天上三堂課就被敲三次，朋友變成客服機器人
    */
   yuiEventDay: string | null;
+  /** ゆい每日問候送過、或那天已經讀過她一則訊息的日子（見 yuiDaily） */
+  yuiDailyDay: string | null;
   /** 有學習的日子，最近兩週。週曆用（見 lib/streak.ts） */
   days: string[];
   /** 被保護卡補起來的日子 */
@@ -144,7 +146,7 @@ type Store = { profile: Profile; progress: Progress; words: Word[]; reports: Sav
 
 const emptyStore: Store = {
   profile: { onboarded: false, nickname: '', jaName: '', intro: '', photo: '', goal: 'travel', startLevel: 'L2', dailyGoal: 50, speechRate: 1.0, leaderboard: true, plan: 'free' },
-  progress: { completed: [], xp: 0, streak: 0, lastDay: null, todayXp: { date: '', xp: 0 }, resume: null, chats: 0, aiRemaining: null, review: emptyReview, chatNotes: [], inbox: null, yuiWelcomed: false, yuiEventDay: null,
+  progress: { completed: [], xp: 0, streak: 0, lastDay: null, todayXp: { date: '', xp: 0 }, resume: null, chats: 0, aiRemaining: null, review: emptyReview, chatNotes: [], inbox: null, yuiWelcomed: false, yuiEventDay: null, yuiDailyDay: null,
     // 新的人先送一張：第一週最容易斷，斷在第三天的人幾乎不會再開始第二次
     days: [], frozenDays: [], freezes: 1, checkins: 0, lastCheckin: null, omikuji: null, omikujiSeen: [], jlpt: {}, jlptXp: [] },
   words: [],
@@ -411,6 +413,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         syncAllRef.current();
         // 前一晚開著 App 放到隔天的人，冷啟動那次結算不會再跑
         settleRef.current();
+        dailyRef.current();
       } else {
         // 切到背景之後 JS 的 timer 隨時會被凍住，而 app 在背景被系統收掉是常態——
         // 等那 1.5 秒的 debounce 等於賭它不會被收。趁還在跑先送出去
@@ -639,7 +642,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const day = today();
     if (p.yuiEventDay === day) return;
     const now = Date.now();
-    if (p.inbox && p.inbox.kind !== 'event' && now < p.inbox.deliverAt + INBOX_TTL_MS) return;
+    // 每日問候可以蓋：剛上完便利商店時問「今天吃了什麼」，比早上那句「おはよう」貼近
+    if (p.inbox && p.inbox.kind !== 'event' && p.inbox.kind !== 'daily' && now < p.inbox.deliverAt + INBOX_TTL_MS) return;
     let line;
     if (isReadingLesson(lessonId)) {
       const r = readingById(lessonId.replace(/^read-/, ''));
@@ -681,6 +685,33 @@ export function DataProvider({ children }: { children: ReactNode }) {
       inbox: { id: String(now), ja: sc.opening!, zh: sc.openingZh ?? '', kind: 'welcome', deliverAt: now },
     }));
   }, [loaded, onboarded]);
+
+  /**
+   * 那天沒別的訊息時，ゆい傳一句問候（內容見 inbox.ts 的 yuiDailyFor）。
+   * 開 App 和回前景時各問一次：前一晚開著放到隔天的人，冷啟動那次不會再跑。
+   *
+   * 一天一則，而且那天讀過她任何一則（clearInbox 會記下日期）就不再傳——
+   * 剛回完她的事件訊息，過一下又跳一句「おはよう」，就從朋友變成機器人。
+   * 還沒送達或還沒過期的其他訊息（今晚的 followUp、40 秒後的事件訊息）不蓋。
+   * 新人讓給開場白：還沒打過招呼的人，第一則要是「交朋友」那句。
+   */
+  function yuiDaily() {
+    if (!loadedRef.current || !ref.current.profile.onboarded) return;
+    const p = ref.current.progress;
+    const day = today();
+    if (p.yuiDailyDay === day) return;
+    if (!p.yuiWelcomed && p.chats === 0 && p.chatNotes.length === 0 && ref.current.reports.length === 0) return;
+    const now = Date.now();
+    if (p.inbox && p.inbox.kind !== 'daily' && now < p.inbox.deliverAt + INBOX_TTL_MS) return;
+    const line = yuiDailyFor(new Date(now));
+    withProgress(q => ({
+      ...q, yuiWelcomed: true, yuiDailyDay: day,
+      inbox: { id: `d${now}`, ja: line.ja, zh: line.zh, kind: 'daily', deliverAt: now },
+    }));
+  }
+  const dailyRef = useRef(yuiDaily);
+  dailyRef.current = yuiDaily;
+  useEffect(() => { if (loaded && onboarded) dailyRef.current(); }, [loaded, onboarded]);
 
 
   // 訊息變了就讓提醒重排：送達那天的提醒會換成她的訊息
@@ -793,7 +824,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
         }));
       });
     },
-    clearInbox: () => { if (ref.current.progress.inbox) withProgress(p => ({ ...p, inbox: null })); },
+    // 記下今天讀過：當天不再補每日問候（見 yuiDaily）
+    clearInbox: () => { if (ref.current.progress.inbox) withProgress(p => ({ ...p, inbox: null, yuiDailyDay: today() })); },
     saveReport: (scenarioId, report, lessonId) => {
       const uid = uidRef.current;
       const entry = makeReport(scenarioId, report, lessonId);
@@ -904,6 +936,7 @@ function merge(d: Partial<Store>): Store {
       inbox: parseInbox(d.progress?.inbox),
       yuiWelcomed: d.progress?.yuiWelcomed === true,
       yuiEventDay: typeof d.progress?.yuiEventDay === 'string' ? d.progress.yuiEventDay : null,
+      yuiDailyDay: typeof d.progress?.yuiDailyDay === 'string' ? d.progress.yuiDailyDay : null,
       // 以下是連續保護和簽到，後來才加的。舊資料的週曆用 streak 往回推，不然更新後整排空白
       days: Array.isArray(d.progress?.days) ? d.progress.days
         : backfillDays(Number(d.progress?.streak) || 0, d.progress?.lastDay ?? null, today()),
