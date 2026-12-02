@@ -170,7 +170,11 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
       setAnswers(a => ({ ...a, [step]: { wrong, solved: true, hint: '' } }));
     } else {
       // 每題只記第一次答錯：要看的是「幾個人在這題卡住」，不是有人連按五個錯的
-      if (!wrong.length) track('lesson_wrong', { lesson: lesson.id, step });
+      if (!wrong.length) {
+        track('lesson_wrong', { lesson: lesson.id, step });
+        // 記在他自己身上：後台的 lesson_wrong 只有全站加總，ゆい小考要知道的是「他」錯了哪題
+        d.recordMiss({ lessonId: lesson.id, line: c.line, lineZh: c.lineZh, question: c.question, answer: c.options[c.answer]?.text ?? '' });
+      }
       setAnswers(a => ({ ...a, [step]: { wrong: [...wrong, i], solved: false, hint: c.options[i].hint ?? '再想想看' } }));
     }
   }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { Pressable } from '../ui/Tap';
 import { useNavigation } from '@react-navigation/native';
@@ -15,8 +15,9 @@ import { topics, categories } from '../content/topics';
 import { photoFor, uiPhotos } from '../ui/images';
 import { RootStack } from '../navigation';
 import { whenLabel } from '../lib/date';
-import YuiMessage, { useYuiInbox } from '../ui/YuiMessage';
+import YuiMessage, { useYuiInbox, openYui } from '../ui/YuiMessage';
 import { YUI_SCENARIO } from '../lib/inbox';
+import { quizMaterial, QUIZ_MIN } from '../lib/learner';
 
 export default function AIHubScreen() {
   const t = useTheme();
@@ -43,6 +44,8 @@ export default function AIHubScreen() {
   ].filter(Boolean).slice(0, 3) as string[];
   const missing = !d.profile.intro || !d.profile.jaName;
   const yui = useYuiInbox();
+  const quiz = useMemo(() => quizMaterial({ words: d.words, misses: d.progress.misses, jlpt: d.progress.jlpt, reports: d.reports }),
+    [d.words, d.progress.misses, d.progress.jlpt, d.reports]);
   const [cat, setCat] = useState<CatFilter>('all');
   const list = cat === 'all' ? topics : topics.filter(x => x.cat === cat);
 
@@ -57,7 +60,7 @@ export default function AIHubScreen() {
         {yui.msg ? (
           <View style={{ marginTop: space.lg }}>
             <YuiMessage msg={yui.msg} where="ai" onDismiss={yui.hide}
-              onOpen={() => nav.navigate('Chat', { scenarioId: YUI_SCENARIO, opener: { ja: yui.msg!.ja, zh: yui.msg!.zh } })} />
+              onOpen={() => openYui((n, p) => nav.navigate(n as any, p as any), yui.msg, 'ai')} />
           </View>
         ) : null}
 
@@ -97,6 +100,23 @@ export default function AIHubScreen() {
       </View>
 
       <Sheet>
+        {/* ゆい的小考：不用開口的 AI 功能。副標直接列出題目從哪些紀錄來——
+            「用你的單字本 4 個詞出題」比「AI 個人化測驗」這種說明更讓人想點。
+            紀錄不夠時照樣顯示、講清楚還差什麼：藏起來的話，沒人知道有這個東西可以解鎖 */}
+        <Card tapId="ゆい小考卡" onPress={() => nav.navigate('YuiQuiz', { via: 'ai' })} accessibilityLabel="ゆい的小考"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.lg }}>
+          <IconBox name="checkmark-done-outline" color={t.primary} bg={t.primarySoft} />
+          <View style={{ flex: 1 }}>
+            <T variant="heading">ゆい的小考</T>
+            <T variant="caption" color={t.sub} style={{ marginTop: 2 }} numberOfLines={2}>
+              {quiz.length >= QUIZ_MIN
+                ? `不用開口・30 秒。用你的紀錄出題：${quizSummary(quiz)}`
+                : '收藏幾個單字或上幾堂課，ゆい就能用你的紀錄出題'}
+            </T>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={t.faint} />
+        </Card>
+
         {/* 分析紀錄只在有東西的時候出現——空的入口點進去是一片空白，
             而且會把真正要用的「情境會話」往下推一整塊 */}
         {reports.length ? (
@@ -138,4 +158,12 @@ export default function AIHubScreen() {
       </Sheet>
     </Screen>
   );
+}
+
+/** 「單字本 4・答錯的題 2」 */
+function quizSummary(items: { kind: string }[]): string {
+  const zh: Record<string, string> = { word: '單字本', miss: '答錯的題', jlpt: '日檢錯題', weak: '會話分析' };
+  const n: Record<string, number> = {};
+  for (const it of items) n[it.kind] = (n[it.kind] ?? 0) + 1;
+  return Object.keys(n).map(k => `${zh[k]} ${n[k]}`).join('・');
 }

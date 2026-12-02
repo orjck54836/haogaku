@@ -65,7 +65,17 @@ export default function YuiFab({ route, onOpen }: { route: string | null; onOpen
       <Pressable tapId={msg ? 'ゆい浮標（未讀）' : 'ゆい浮標'} accessibilityRole="button"
         accessibilityLabel={msg ? `ゆい傳來 1 則訊息：${msg.zh || msg.ja}。點一下回覆` : '跟ゆい聊天'}
         onPress={press} hitSlop={6}
-        style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.94 : 1 }] })}>
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, transform: [{ scale: pressed ? 0.94 : 1 }] })}>
+        {/* 旁邊常駐一行字：只有一個對話框的話，沒人猜得出點下去是「跟ゆい聊天」（日檢那顆也是同一個教訓）。
+            只寫動作、不寫訊息內容——內容攤開會一直擋畫面，而且首頁卡和橫幅已經講過了 */}
+        <View style={{
+          height: 30, paddingHorizontal: 12, borderRadius: radius.pill, backgroundColor: t.surface, justifyContent: 'center',
+          shadowColor: '#000', shadowOpacity: 0.14, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 6,
+        }}>
+          <Text style={{ fontSize: 13, fontWeight: '800', letterSpacing: -0.3, color: msg ? t.primary : t.ink }}>
+            {msg?.kind === 'quiz' ? '打開ゆい的小考' : msg ? '開啟今天的對話' : '跟ゆい聊天'}
+          </Text>
+        </View>
         {/* 陰影下在外層：svg 本身沒有陰影，iOS 會沿著畫出來的形狀描 */}
         <View style={{ width: W, height: H, shadowColor: '#000', shadowOpacity: 0.22, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 8 }}>
           <Svg width={W} height={H} viewBox="0 0 58 54" style={{ position: 'absolute' }}>

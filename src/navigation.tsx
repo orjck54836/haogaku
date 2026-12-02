@@ -17,6 +17,7 @@ import { YUI_SCENARIO } from './lib/inbox';
 import { useYuiInbox } from './ui/YuiMessage';
 import YuiBanner from './ui/YuiBanner';
 import YuiFab from './ui/YuiFab';
+import { openYui } from './ui/YuiMessage';
 
 import LoginScreen from './screens/LoginScreen';
 import OnboardingScreen from './screens/OnboardingScreen';
@@ -45,6 +46,7 @@ import EditProfileScreen from './screens/EditProfileScreen';
 import JlptScreen from './screens/JlptScreen';
 import JlptQuizScreen from './screens/JlptQuizScreen';
 import OmikujiScreen from './screens/OmikujiScreen';
+import YuiQuizScreen from './screens/YuiQuizScreen';
 import type { JlptLevel, JlptSection } from './content/jlpt';
 
 export type RootStack = {
@@ -73,6 +75,8 @@ export type RootStack = {
   JlptQuiz: { level: JlptLevel; wrongOnly: boolean; section?: JlptSection };
   /** 每日簽到＝抽籤。入口在首頁功能一覽的「籤」（今天還沒抽時變金色）和「我的」的連續學習卡 */
   Omikuji: undefined;
+  /** via 給分析用（訊息、浮標、AI 教練頁）；fromInbox 表示是點她的訊息進來的，進來就算讀了 */
+  YuiQuiz: { via?: string; fromInbox?: boolean } | undefined;
 };
 export type Tabs = { Home: undefined; Course: undefined; Readings: undefined; AI: undefined; Words: undefined; Me: undefined };
 export type StackProps<K extends keyof RootStack> = NativeStackScreenProps<RootStack, K>;
@@ -236,6 +240,7 @@ export default function AppNavigator() {
         <Stack.Screen name="Jlpt" component={JlptScreen} options={{ title: '' }} />
         <Stack.Screen name="JlptQuiz" component={JlptQuizScreen} options={{ title: '模擬測驗' }} />
         <Stack.Screen name="Omikuji" component={OmikujiScreen} options={{ title: '' }} />
+        <Stack.Screen name="YuiQuiz" component={YuiQuizScreen} options={{ title: 'ゆい的小考' }} />
         {/* 方案頁自己有深色殼和返回鈕，不用系統 header */}
         <Stack.Screen name="Plans" component={PlansScreen} options={{ headerShown: false }} />
         <Stack.Screen name="Quota" component={QuotaScreen} options={{ title: '次數怎麼算' }} />
@@ -245,11 +250,9 @@ export default function AppNavigator() {
           options={{ headerShown: false, presentation: 'modal' }} />
       </Stack.Navigator>
     </NavigationContainer>
-    <YuiBanner route={screen}
-      onOpen={m => navRef.current?.navigate('Chat', { scenarioId: YUI_SCENARIO, opener: { ja: m.ja, zh: m.zh } })} />
+    <YuiBanner route={screen} onOpen={m => openYui((n, p) => navRef.current?.navigate(n as any, p as any), m, 'banner')} />
     {/* 沒有未讀就是一般的跟ゆい聊天（固定開場白，有手寫提示） */}
-    <YuiFab route={screen}
-      onOpen={m => navRef.current?.navigate('Chat', m ? { scenarioId: YUI_SCENARIO, opener: { ja: m.ja, zh: m.zh } } : { scenarioId: YUI_SCENARIO })} />
+    <YuiFab route={screen} onOpen={m => openYui((n, p) => navRef.current?.navigate(n as any, p as any), m, 'fab')} />
     </View>
   );
 }

@@ -13,7 +13,7 @@ import { useYuiInbox } from './YuiMessage';
  * 這幾頁不打斷：正在上課、正在聊、正在考、正在付錢的人，被一條橫幅蓋住題目或按鈕只會煩。
  * 不是丟掉，是等他離開這頁（訊息本身還在，回到別頁就滑下來）。
  */
-const QUIET = new Set(['Lesson', 'Chat', 'JlptQuiz', 'Review', 'Reading', 'Purchase', 'Plans', 'Omikuji']);
+const QUIET = new Set(['Lesson', 'Chat', 'JlptQuiz', 'YuiQuiz', 'Review', 'Reading', 'Purchase', 'Plans', 'Omikuji']);
 
 /** 同一則這次開 App 只滑下來一次。再出現的話就從「有人找你」變成「一直在催」 */
 const shown = new Set<string>();
@@ -44,7 +44,7 @@ export default function YuiBanner({ route, onOpen }: { route: string | null; onO
 
   useEffect(() => {
     // 每日問候不滑橫幅：每天第一次開 App 都被一條橫幅蓋住頂端太吵，浮標上的未讀數就夠了
-    if (!msg || msg.kind === 'daily' || quiet || shown.has(msg.id)) return;
+    if (!msg || msg.kind === 'daily' || msg.kind === 'quiz' || quiet || shown.has(msg.id)) return;
     shown.add(msg.id);
     setCurrent(msg);
     track('inbox_shown', { kind: msg.kind, where: 'banner' });

@@ -133,6 +133,15 @@ export const lessonSchema = obj({
  * 不這樣做就得在後端判斷「這串字是不是日文」——純漢字的中文和日文漢字詞
  * 分不開（「中文」和「勉強」長得一樣），怎麼寫都會錯一邊。
  */
+/**
+ * ゆい的小考（見 index.ts 的 aiQuiz）。src 是素材編號：手機靠它知道每題出自哪一筆紀錄，
+ * 才能在題目上標「出自你的單字本」、答完寫回那個單字的熟練度。
+ * choices[0] 是正解，畫面會打亂——跟日檢題庫同一個慣例。
+ */
+export const quizSchema = obj({
+  questions: arr(obj({ src: { type: 'integer' }, q: str, line: str, lineZh: str, choices: arr(str), explain: str })),
+});
+
 export const exampleSchema = obj({
   found: { type: 'boolean' },
   ja: str, kana: str, zh: str,

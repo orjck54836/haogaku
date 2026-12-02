@@ -25,7 +25,7 @@ import { useAuth } from '../state/auth';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import BindCard from '../ui/BindCard';
 import JlptFab from '../ui/JlptFab';
-import YuiMessage, { useYuiInbox } from '../ui/YuiMessage';
+import YuiMessage, { useYuiInbox, openYui } from '../ui/YuiMessage';
 import { YUI_SCENARIO } from '../lib/inbox';
 import { consumeFirstLesson } from '../lib/firstRun';
 import { askReminderOnReturn } from '../lib/reminders';
@@ -160,7 +160,7 @@ export default function HomeScreen() {
         {yui.msg ? (
           <View style={{ marginTop: space.lg }}>
             <YuiMessage compact msg={yui.msg} where="home" onDismiss={yui.hide}
-              onOpen={() => nav.navigate('Chat', { scenarioId: YUI_SCENARIO, opener: { ja: yui.msg!.ja, zh: yui.msg!.zh } })} />
+              onOpen={() => openYui((n, p) => nav.navigate(n as any, p as any), yui.msg, 'home')} />
           </View>
         ) : null}
 

@@ -1,3 +1,4 @@
+import { quizSystem, quizUser, cleanQuiz, parseMaterial } from './quiz';
 import { onCall, onRequest, HttpsError, CallableRequest } from 'firebase-functions/v2/https';
 import { defineSecret } from 'firebase-functions/params';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
@@ -8,7 +9,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { TextToSpeechClient } from '@google-cloud/text-to-speech';
 import { createHash } from 'crypto';
 import { generateLesson, GenKind } from './lessonGen';
-import { askJSON, chatSchema, chatReplySchema, chatCoachSchema, reportSchema, exampleSchema } from './claude';
+import { askJSON, chatSchema, chatReplySchema, chatCoachSchema, reportSchema, exampleSchema, quizSchema } from './claude';
 import { SCENARIOS, SCENARIO_BY_TITLE, ScenarioDef } from './scenarios';
 
 initializeApp();
@@ -301,7 +302,7 @@ const taipeiMonth = () => taipeiDate().slice(0, 7);
  *
  * 寫入是射後不理：成本統計再重要也不該讓使用者的請求失敗。
  */
-type CostKind = 'chat' | 'report' | 'lesson' | 'example';
+type CostKind = 'chat' | 'report' | 'lesson' | 'example' | 'quiz';
 
 function costRef(uid: string) {
   return db.doc(`costs/${uid}_${taipeiDate()}`);
@@ -930,6 +931,46 @@ export const aiLesson = onCall({ ...opts, timeoutSeconds: 120 }, async req => {
  * 打中文就回對應的日文說法，寫法不自然就修。回傳的 `ja` 才是要存進單字本的詞條。
  */
 const HAS_JA = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f]/;
+
+/**
+ * ゆい的小考：用學習者自己的紀錄出 5 題點選題。
+ *
+ * ## 為什麼要有這個
+ *
+ * AI 會話要開口、要想話題，門檻最高；而通用的 AI 聊天 App 也做得到。
+ * 這裡做的是它們做不到的：題目全部出自他在這個 App 裡留下的紀錄——
+ * 單字本裡還不熟的字、課程裡答錯的題、日檢錯題、會話分析抓到的毛病。
+ * 答完由手機寫回單字本的熟練度，等於一次單字複習，紀錄真的會變。
+ *
+ * ## 素材由手機挑好再送上來
+ *
+ * 單字本和進度都在手機（跟著雲端同步的那份），後端不另外去 users 撈：
+ * 那份規則只開給本人，為這支函式用 admin SDK 讀一整份使用者資料不划算，
+ * 而且手機本來就知道哪些字今天到期。後端只負責出題，素材限 10 筆、每筆截短，
+ * 改過的 client 送什麼都只是「出題素材」，進不了 prompt 的指示。
+ *
+ * 扣一次 AI 額度（跟會話一則同一個桶）：輸入約 1k、輸出約 1k token，成本和一則回覆差不多。
+ */
+export const aiQuiz = onCall(opts, async req => {
+  const { uid, guest } = requireUser(req);
+  const level = parseLevel(req.data?.level);
+  const goal = s(req.data?.goal).slice(0, 30);
+  const material = parseMaterial(req.data?.material);
+  // 少於 3 筆出不了像樣的 5 題（一筆硬拆三題就變成同一個字考三次），手機那邊也是 3 筆才開放
+  if (material.length < 3) throw new HttpsError('failed-precondition', '紀錄還不夠出題，先收藏幾個單字或上一堂課吧');
+
+  const a = await allowanceOf(uid, guest);
+  const remaining = await useQuota(uid, guest, a.aiPerDay);
+
+  const r = await askClaude(uid, 'quiz', quizSystem(LEVEL_GUIDE[level], goal), [{ role: 'user', content: quizUser(material) }], 1500, quizSchema);
+  const questions = cleanQuiz(r, material.length);
+  // 能用的不到 3 題就當這次失敗：退還額度，讓他重試，不要給一份兩題的小考
+  if (questions.length < 3) {
+    await refundQuota(uid);
+    throw new HttpsError('internal', 'ゆい出題卡住了，請再試一次');
+  }
+  return { questions, remaining };
+});
 
 export const aiExample = onCall(opts, async req => {
   const { uid, guest } = requireUser(req);

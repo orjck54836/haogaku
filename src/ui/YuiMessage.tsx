@@ -4,7 +4,7 @@ import { Pressable } from './Tap';
 import { Ionicons } from '@expo/vector-icons';
 import { T } from './index';
 import { useTheme, space, radius, fonts } from '../theme';
-import { InboxMsg, inboxTime, inboxVisible, INBOX_TTL_MS } from '../lib/inbox';
+import { InboxMsg, inboxTime, inboxVisible, INBOX_TTL_MS, YUI_SCENARIO } from '../lib/inbox';
 import { track } from '../lib/analytics';
 import { useData } from '../state/data';
 
@@ -19,6 +19,18 @@ const hidden = new Set<string>();
 const listeners = new Set<() => void>();
 
 /** 現在該顯示的那則（已送達、沒過期、沒按稍後），沒有就是 null */
+/**
+ * 點她的訊息要去哪。小考邀請進小考，其他的進「交朋友」那場對話、以她那句開場。
+ * 五個入口（首頁卡、AI 教練頁卡、橫幅、浮標、推播）共用這一份：
+ * 各寫各的話，新增一種訊息就得記得改五個地方，漏一個那個入口就點錯地方。
+ */
+export function openYui(navigate: ((name: string, params?: object) => void) | undefined, m: InboxMsg | null, via: string) {
+  if (!navigate) return;
+  if (m?.kind === 'quiz') navigate('YuiQuiz', { via, fromInbox: true });
+  else if (m) navigate('Chat', { scenarioId: YUI_SCENARIO, opener: { ja: m.ja, zh: m.zh } });
+  else navigate('Chat', { scenarioId: YUI_SCENARIO });
+}
+
 export function useYuiInbox() {
   const d = useData();
   const [, bump] = useState(0);

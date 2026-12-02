@@ -136,6 +136,13 @@ export type ExampleResult = {
   cached: boolean;
 };
 
+/** ゆい小考的一題。choices[0] 是正解，畫面要打亂；src 指回送上去的那份素材 */
+export type QuizQuestion = { src: number; q: string; line: string; lineZh: string; choices: string[]; explain: string };
+
+/** 用學習紀錄出 5 題（見 functions 的 aiQuiz、lib/learner.ts 的 quizMaterial） */
+export const aiQuiz = (level: LevelId, goal: string, material: { kind: string; text: string }[]) =>
+  call<{ questions: QuizQuestion[]; remaining: number }>('aiQuiz', { level, goal, material });
+
 /** 手打的單字／句子交給 AI 補讀音、意思和例句 */
 export const aiExample = (word: string, level: LevelId) =>
   call<ExampleResult>('aiExample', { word, level });

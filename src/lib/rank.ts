@@ -152,6 +152,12 @@ export const REVIEW_XP = { known: 3, forgot: 1 } as const;
  */
 export const JLPT_XP = 4;
 
+/**
+ * ゆい小考一題。跟複習單字同一個量級（它本來就順便寫回單字的熟練度），
+ * 隔天才邀一次、一次五題，最多 15 XP，不會變成刷分處。
+ */
+export const QUIZ_XP = { right: 3, wrong: 1 } as const;
+
 /** 難度係數給畫面用的標籤：1.6 → 「XP ×1.6」。係數 1 的不顯示，免得每張卡都掛一個 */
 export function weightLabel(w: number): string | null {
   return w > 1 ? `XP ×${w}` : null;

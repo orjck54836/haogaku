@@ -6,7 +6,7 @@ import { db } from '../lib/firebase';
 import { syncPlan, freeEntitlement, type Entitlement } from '../lib/iap';
 import { useAuth } from './auth';
 import { LevelId } from '../content/types';
-import { today, addDays } from '../lib/date';
+import { today, addDays, yesterday } from '../lib/date';
 import { setSpeechRate } from '../lib/speech';
 import { rankOf, checkinXp, JLPT_XP, LEGACY_CHECKIN_XP } from '../lib/rank';
 import { drawLuck, pickPhrase, luckLines, LUCKS, Luck } from '../content/omikuji';
@@ -31,7 +31,8 @@ import { isReadingLesson, readingById } from '../content/readings';
 import { lessonRef } from '../content/curriculum';
 import { track, setUserProps } from '../lib/analytics';
 import { practicedToday, reminderHour, setYuiReminder, setStreakReminder } from '../lib/reminders';
-import { InboxMsg, nextDelivery, parseInbox, YUI_SCENARIO, yuiEventFor, yuiDailyFor, EVENT_DELAY_MS, INBOX_TTL_MS } from '../lib/inbox';
+import { InboxMsg, nextDelivery, parseInbox, YUI_SCENARIO, yuiEventFor, yuiDailyFor, yuiQuizInvite, EVENT_DELAY_MS, INBOX_TTL_MS } from '../lib/inbox';
+import { LessonMiss, MAX_MISSES, missKey, quizMaterial, QUIZ_MIN } from '../lib/learner';
 import { scenarioById } from '../content/scenarios';
 import { PlanId, planById, guestLimits } from '../content/plans';
 import { SavedReport, addReport, trimReports, makeReport, retentionOf, fetchReports, pushReport, dropReport, pruneReports, ChatNote, addChatNote } from '../lib/reports';
@@ -99,6 +100,13 @@ export type Progress = {
   yuiEventDay: string | null;
   /** ゆい每日問候送過、或那天已經讀過她一則訊息的日子（見 yuiDaily） */
   yuiDailyDay: string | null;
+  /**
+   * 課程裡答錯、還沒補回來的題（見 lib/learner.ts）。小考的素材之一，答對就移掉。
+   * 放 progress 跟著雲端走：最多 20 筆、每筆一兩句話，不值得另開集合
+   */
+  misses: LessonMiss[];
+  /** 最後一次做ゆい小考的日子。邀請隔天才再發一次，天天考就從朋友變成老師 */
+  quizDay: string | null;
   /** 有學習的日子，最近兩週。週曆用（見 lib/streak.ts） */
   days: string[];
   /** 被保護卡補起來的日子 */
@@ -146,7 +154,7 @@ type Store = { profile: Profile; progress: Progress; words: Word[]; reports: Sav
 
 const emptyStore: Store = {
   profile: { onboarded: false, nickname: '', jaName: '', intro: '', photo: '', goal: 'travel', startLevel: 'L2', dailyGoal: 50, speechRate: 1.0, leaderboard: true, plan: 'free' },
-  progress: { completed: [], xp: 0, streak: 0, lastDay: null, todayXp: { date: '', xp: 0 }, resume: null, chats: 0, aiRemaining: null, review: emptyReview, chatNotes: [], inbox: null, yuiWelcomed: false, yuiEventDay: null, yuiDailyDay: null,
+  progress: { completed: [], xp: 0, streak: 0, lastDay: null, todayXp: { date: '', xp: 0 }, resume: null, chats: 0, aiRemaining: null, review: emptyReview, chatNotes: [], inbox: null, yuiWelcomed: false, yuiEventDay: null, yuiDailyDay: null, misses: [], quizDay: null,
     // 新的人先送一張：第一週最容易斷，斷在第三天的人幾乎不會再開始第二次
     days: [], frozenDays: [], freezes: 1, checkins: 0, lastCheckin: null, omikuji: null, omikujiSeen: [], jlpt: {}, jlptXp: [] },
   words: [],
@@ -249,6 +257,10 @@ type DataCtx = Store & {
   /** 重新讀一次今天還剩幾次 AI。冷啟動、回前景、方案變動後呼叫 */
   refreshQuota: () => Promise<void>;
   addXp: (n: number) => void;
+  /** 課程裡第一次答錯某題時記下來，ゆい小考會拿來出題 */
+  recordMiss: (m: Omit<LessonMiss, 'at'>) => void;
+  /** 小考答完：答對的錯題移掉、記下今天考過 */
+  finishQuiz: (resolvedMisses: string[]) => void;
   completeLesson: (id: string) => void;
   setResume: (lessonId: string, step: number) => void;
   clearResume: () => void;
@@ -702,11 +714,15 @@ export function DataProvider({ children }: { children: ReactNode }) {
     if (p.yuiDailyDay === day) return;
     if (!p.yuiWelcomed && p.chats === 0 && p.chatNotes.length === 0 && ref.current.reports.length === 0) return;
     const now = Date.now();
-    if (p.inbox && p.inbox.kind !== 'daily' && now < p.inbox.deliverAt + INBOX_TTL_MS) return;
-    const line = yuiDailyFor(new Date(now));
+    if (p.inbox && p.inbox.kind !== 'daily' && p.inbox.kind !== 'quiz' && now < p.inbox.deliverAt + INBOX_TTL_MS) return;
+    // 紀錄夠出題、而且昨天和今天都沒考過，這天的問候換成小考邀請。
+    // 隔天才一次：天天被考就從朋友變成老師，而問候本身也是讓人回來的理由
+    const material = quizMaterial({ words: ref.current.words, misses: p.misses, jlpt: p.jlpt, reports: ref.current.reports });
+    const quiz = material.length >= QUIZ_MIN && p.quizDay !== day && p.quizDay !== yesterday();
+    const line = quiz ? yuiQuizInvite(material) : yuiDailyFor(new Date(now));
     withProgress(q => ({
       ...q, yuiWelcomed: true, yuiDailyDay: day,
-      inbox: { id: `d${now}`, ja: line.ja, zh: line.zh, kind: 'daily', deliverAt: now },
+      inbox: { id: `${quiz ? 'q' : 'd'}${now}`, ja: line.ja, zh: line.zh, kind: quiz ? 'quiz' : 'daily', deliverAt: now },
     }));
   }
   const dailyRef = useRef(yuiDaily);
@@ -860,6 +876,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
       ...s, words: s.words.map(w => (w.ja === ja ? { ...w, ...patch } : w)),
     })),
     removeWord: ja => commit(s => ({ ...s, words: s.words.filter(w => w.ja !== ja) })),
+    recordMiss: m => withProgress(p => {
+      const k = missKey(m);
+      // 同一題錯第二次就把它移到最前面，不重複存
+      return { ...p, misses: [{ ...m, at: Date.now() }, ...p.misses.filter(x => missKey(x) !== k)].slice(0, MAX_MISSES) };
+    }),
+    finishQuiz: resolved => withProgress(p => ({
+      ...p, quizDay: today(), misses: p.misses.filter(m => !resolved.includes(missKey(m))),
+    })),
     reviewWord: (ja, known) => commit(s => ({
       ...s,
       words: s.words.map(w => {
@@ -937,6 +961,10 @@ function merge(d: Partial<Store>): Store {
       yuiWelcomed: d.progress?.yuiWelcomed === true,
       yuiEventDay: typeof d.progress?.yuiEventDay === 'string' ? d.progress.yuiEventDay : null,
       yuiDailyDay: typeof d.progress?.yuiDailyDay === 'string' ? d.progress.yuiDailyDay : null,
+      misses: Array.isArray(d.progress?.misses)
+        ? d.progress.misses.filter((m: any) => m && typeof m.line === 'string' && typeof m.question === 'string' && typeof m.answer === 'string').slice(0, MAX_MISSES)
+        : [],
+      quizDay: typeof d.progress?.quizDay === 'string' ? d.progress.quizDay : null,
       // 以下是連續保護和簽到，後來才加的。舊資料的週曆用 streak 往回推，不然更新後整排空白
       days: Array.isArray(d.progress?.days) ? d.progress.days
         : backfillDays(Number(d.progress?.streak) || 0, d.progress?.lastDay ?? null, today()),

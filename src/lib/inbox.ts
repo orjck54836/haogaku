@@ -29,9 +29,10 @@ export type InboxMsg = {
   /**
    * 'welcome' 是第一次見面的開場白，'followup' 接上一場聊的事，
    * 'event' 是剛上完課／讀完讀物時她順口傳來的一句（見 yuiEventFor），
-   * 'daily' 是那天沒別的訊息時她傳的問候（見 yuiDailyFor）
+   * 'daily' 是那天沒別的訊息時她傳的問候（見 yuiDailyFor），
+   * 'quiz' 是那天換成小考邀請的問候（見 yuiQuizInvite），點開進的是小考不是對話
    */
-  kind: 'welcome' | 'followup' | 'event' | 'daily';
+  kind: 'welcome' | 'followup' | 'event' | 'daily' | 'quiz';
   /** 從哪個情境聊出來的。只給分析用，打開的一律是「交朋友」那場（ゆい本人） */
   from?: string;
   /** 什麼時候「送達」：在那之前首頁不顯示、通知也不會排在那之前 */
@@ -86,7 +87,7 @@ export function parseInbox(v: any): InboxMsg | null {
     id: String(v.id ?? v.deliverAt),
     ja: v.ja,
     zh: typeof v.zh === 'string' ? v.zh : '',
-    kind: v.kind === 'welcome' || v.kind === 'event' || v.kind === 'daily' ? v.kind : 'followup',
+    kind: v.kind === 'welcome' || v.kind === 'event' || v.kind === 'daily' || v.kind === 'quiz' ? v.kind : 'followup',
     ...(typeof v.from === 'string' ? { from: v.from } : {}),
     deliverAt: v.deliverAt,
   };
@@ -242,6 +243,18 @@ const DAILY: Record<'morning' | 'noon' | 'evening' | 'night' | 'weekend', EventL
       ['休みの日は＿＿をします。', '放假會＿＿。', ['料理', '掃除', 'ゲーム']]),
   ],
 };
+
+/**
+ * 小考邀請。直接點名他紀錄裡的一個詞：「你存的かため還記得嗎」一句話就講完了
+ * 「這是用你的紀錄出的題」，不用另外寫說明——說明文字會被滑過去，自己的單字不會。
+ */
+export function yuiQuizInvite(material: { kind: string; name: string }[]): { ja: string; zh: string } {
+  const w = material.find(m => m.kind === 'word');
+  if (w) return { ja: `「${w.name}」、覚えてる？ちょっとクイズしよう！`, zh: `你存的「${w.name}」還記得嗎？我用你的紀錄出了幾題，考你一下！` };
+  const miss = material.find(m => m.kind === 'miss' || m.kind === 'jlpt');
+  if (miss) return { ja: 'この前まちがえた問題、もう一回やってみない？', zh: '上次答錯的那幾題，要不要再試一次？我換個方式考你。' };
+  return { ja: 'この前の会話のこと、ちょっとクイズにしたよ！', zh: '我把上次聊天時卡住的地方出成小考了，試試看！' };
+}
 
 /** 用「第幾天」輪，不隨機：連兩天抽到同一句，她就像一台機器 */
 export function yuiDailyFor(now = new Date()): { ja: string; zh: string } {
