@@ -26,6 +26,21 @@ import { jlptPoints, jlptQuestions, isNewJlpt } from '../content/jlpt';
  * 和ゆい訊息的「稍後」同一個做法。
  */
 let closedThisSession = false;
+const closeListeners = new Set<() => void>();
+
+/**
+ * 這顆還在不在。ゆい的浮標在首頁要疊在它上面，它被關掉後ゆい要往下補位，
+ * 不然右下角會空出一塊、ゆい懸在半空中。
+ */
+export function useJlptFabShown() {
+  const [shown, setShown] = useState(!closedThisSession);
+  useEffect(() => {
+    const f = () => setShown(false);
+    closeListeners.add(f);
+    return () => { closeListeners.delete(f); };
+  }, []);
+  return shown;
+}
 
 /**
  * 玻璃球的配色：中心是深梅色、往外漸亮，邊緣一圈粉紫的光。
@@ -124,7 +139,7 @@ export default function JlptFab({ onPress }: { onPress: () => void }) {
       </Pressable>
 
       <Pressable tapId="日檢浮標關閉" accessibilityRole="button" accessibilityLabel="關閉日檢浮標" hitSlop={8}
-        onPress={() => { closedThisSession = true; setClosed(true); }}
+        onPress={() => { closedThisSession = true; setClosed(true); closeListeners.forEach(f => f()); }}
         style={({ pressed }) => ({
           position: 'absolute', top: 0, right: 0, width: 26, height: 26, borderRadius: radius.pill,
           backgroundColor: ORB.core, borderWidth: 1.5, borderColor: ORB.edge,

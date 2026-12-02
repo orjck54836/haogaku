@@ -16,6 +16,7 @@ import { lessonRef } from './content/curriculum';
 import { YUI_SCENARIO } from './lib/inbox';
 import { useYuiInbox } from './ui/YuiMessage';
 import YuiBanner from './ui/YuiBanner';
+import YuiFab from './ui/YuiFab';
 
 import LoginScreen from './screens/LoginScreen';
 import OnboardingScreen from './screens/OnboardingScreen';
@@ -246,6 +247,9 @@ export default function AppNavigator() {
     </NavigationContainer>
     <YuiBanner route={screen}
       onOpen={m => navRef.current?.navigate('Chat', { scenarioId: YUI_SCENARIO, opener: { ja: m.ja, zh: m.zh } })} />
+    {/* 沒有未讀就是一般的跟ゆい聊天（固定開場白，有手寫提示） */}
+    <YuiFab route={screen}
+      onOpen={m => navRef.current?.navigate('Chat', m ? { scenarioId: YUI_SCENARIO, opener: { ja: m.ja, zh: m.zh } } : { scenarioId: YUI_SCENARIO })} />
     </View>
   );
 }

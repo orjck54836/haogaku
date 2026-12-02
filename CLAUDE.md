@@ -507,6 +507,10 @@ delete-account），**不要為了省事改回首頁**，指向首頁會被退�
   `useYuiInbox` 會在送達時間自己重畫，紅點和首頁卡才會準時出現。
 - 漏斗：`inbox_shown` → `inbox_open {via}` → `chat_first_send {inbox}`；會話入口另有 `chat_open`。
   `via`／`where` 是 `banner` 的就是從橫幅點進來的。
+- **浮動頭像**（`ui/YuiFab.tsx`，和橫幅一樣掛在 `NavigationContainer` 外）：底部六個分頁的右下角常駐一顆「ゆ」，
+  首頁疊在日檢那顆上面（日檢被 ✕ 掉就往下補位，`useJlptFabShown`）。未讀時掛紅點、外圈擴散，送達後攤開一次預覽；
+  沒訊息時點了就是跟ゆい聊天。**不給 ✕**：它是 AI 會話唯一常駐的入口。子頁不掛——底部都有主要按鈕。
+  位置用分頁列高度 86 推，改分頁列高度要一起改 `TAB_BAR_H`。`via: 'fab'`。
 
 ## 連續學習與簽到
 
