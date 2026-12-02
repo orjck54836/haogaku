@@ -8,7 +8,7 @@ import { useAuth } from './auth';
 import { LevelId } from '../content/types';
 import { today, addDays } from '../lib/date';
 import { setSpeechRate } from '../lib/speech';
-import { rankOf, checkinXp, JLPT_XP } from '../lib/rank';
+import { rankOf, checkinXp, JLPT_XP, LEGACY_CHECKIN_XP } from '../lib/rank';
 import { drawLuck, pickPhrase, luckLines, LUCKS, Luck } from '../content/omikuji';
 
 export type OmikujiDraw = {
@@ -804,12 +804,18 @@ export function DataProvider({ children }: { children: ReactNode }) {
     dueWords: () => store.words.filter(w => w.due <= today()),
     todayXp: () => (store.progress.todayXp.date === today() ? store.progress.todayXp.xp : 0),
     streak: () => liveStreak(store.progress, today()),
-    checkedInToday: store.progress.lastCheckin === today(),
+    // 要看「今天有沒有籤」，不是只看 lastCheckin：更新前用舊版（按一下 +5 XP）簽過的人
+    // lastCheckin 是今天但沒有籤，只看前者的話畫面會去讀一支不存在的籤，按抽籤又被當成已簽過，
+    // 搖完什麼都不出來
+    checkedInToday: store.progress.lastCheckin === today() && store.progress.omikuji?.day === today(),
     checkin: () => {
       const t = today();
-      if (ref.current.progress.lastCheckin === t) return null;
-      const nth = ref.current.progress.checkins + 1;
-      const seen = ref.current.progress.omikujiSeen;
+      const p0 = ref.current.progress;
+      if (p0.lastCheckin === t && p0.omikuji?.day === t) return null;
+      // 今天已經用舊版簽過：讓他補抽一支籤，但次數已經算過、舊版給的分要扣掉
+      const legacy = p0.lastCheckin === t;
+      const nth = legacy ? p0.checkins : p0.checkins + 1;
+      const seen = p0.omikujiSeen;
       const luck = drawLuck(nth, Math.random());
       const phrase = pickPhrase(seen, Math.random());
       const line = Math.floor(Math.random() * luckLines[luck].length);
@@ -817,7 +823,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       track('checkin', { n: nth, luck });
       // 不走 addXp：簽到不算「今天有學」，算進去的話打開按一下就能維持連續學習，
       // 那條紀錄就失去意義了。也不算進 todayXp（每日目標是學習目標）
-      withProgress(p => ({ ...p, xp: p.xp + draw.xp, checkins: nth, lastCheckin: t, omikuji: draw,
+      const gain = legacy ? Math.max(0, draw.xp - LEGACY_CHECKIN_XP) : draw.xp;
+      withProgress(p => ({ ...p, xp: p.xp + gain, checkins: nth, lastCheckin: t, omikuji: draw,
         omikujiSeen: p.omikujiSeen.includes(phrase.id) ? p.omikujiSeen : [...p.omikujiSeen, phrase.id] }));
       return draw;
     },

@@ -169,6 +169,11 @@ export function weightLabel(w: number): string | null {
  * 分數跟著運勢走是為了讓「抽到大吉」真的有差，不只是字不一樣。
  */
 export const CHECKIN_XP: Record<Luck, number> = { 大吉: 20, 中吉: 12, 小吉: 8, 吉: 6, 末吉: 5 };
+/**
+ * 改成抽籤之前，簽到固定給這個數。當天已經用舊版簽過的人補抽時要先扣掉，
+ * 不然同一天簽到拿兩次分（見 data.tsx 的 checkin）
+ */
+export const LEGACY_CHECKIN_XP = 5;
 /** 第 7、14…次簽到：固定大吉，再加碼到這個數 */
 export const CHECKIN_SEVENTH_XP = 25;
 export const checkinXp = (luck: Luck, nth: number) =>
