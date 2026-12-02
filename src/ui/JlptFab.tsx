@@ -95,7 +95,9 @@ export default function JlptFab({ onPress }: { onPress: () => void }) {
           flexDirection: 'row', alignItems: 'center',
           backgroundColor: open ? t.shell : 'transparent', borderRadius: radius.pill,
           borderWidth: open ? 1 : 0, borderColor: ORB.rim,
-          paddingLeft: open ? 22 : 0, paddingRight: open ? 5 : 0, paddingVertical: open ? 5 : 0, gap: space.md,
+          // 右邊不留 padding：留了的話球退進去，膠囊的圓頭會從球後面露出一截深色月牙。
+          // 球（66）比膠囊（56）高、右緣切齊時，膠囊圓頭剛好整個藏在球後面
+          paddingLeft: open ? 22 : 0, paddingRight: 0, paddingVertical: open ? 5 : 0, gap: space.md,
           transform: [{ scale: pressed ? 0.97 : 1 }],
           // 攤開時整條膠囊和球同一圈粉紫光。收起來時這層是透明的，
           // iOS 會沿著子元件描陰影，和球自己那層疊成兩圈，所以只在攤開時給
@@ -110,7 +112,8 @@ export default function JlptFab({ onPress }: { onPress: () => void }) {
           </Text>
         </View> : null}
         {/* 球比膠囊本體高一點，上下凸出去——像從膠囊裡探出頭 */}
-        <View style={{ marginVertical: open ? -10 : 0 }}>
+        {/* marginRight -1 抵掉膠囊的 1pt 邊框，球的右緣才和膠囊外框切齊 */}
+        <View style={{ marginVertical: open ? -10 : 0, marginRight: open ? -1 : 0 }}>
           <Orb size={SEAL}>
             {/* 「JLPT專區」六個字擠一行要縮到 8pt 才放得下，拆兩行才讀得到。
                 字重放輕：參考圖球上只有一個細線勾勾，粗字會把玻璃感壓掉 */}
