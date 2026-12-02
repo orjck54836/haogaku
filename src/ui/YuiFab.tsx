@@ -1,19 +1,21 @@
 import { useEffect, useRef } from 'react';
 import { Animated, Text, View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Circle, ClipPath, Defs, Ellipse, G, Path } from 'react-native-svg';
 import { Pressable } from './Tap';
-import { useTheme, space, radius, fonts } from '../theme';
+import { useTheme, space, radius } from '../theme';
 import { InboxMsg } from '../lib/inbox';
 import { track } from '../lib/analytics';
 import { useYuiInbox } from './YuiMessage';
 import { useJlptFabShown } from './JlptFab';
 
 /**
- * ゆい的浮標：一個酒紅的對話框，有未讀就在右上角掛紅色數字——跟手機桌面上 LINE 的圖示一樣。
+ * ゆい的浮標：她的頭像，有未讀就在右上角掛紅色數字——跟手機桌面上 LINE 的圖示一樣。
  *
  * 首頁的訊息卡、AI 分頁的紅點都要「剛好在那一頁」才看得到，橫幅也只在送達那一刻滑一次；
  * 這顆在底部六個分頁都掛著，「有人傳訊息來、你還沒回」一直看得到。
- * 做成對話框而不是頭像：一顆圓頭像看不出是聊天，對話框加紅色數字是所有人都認得的「未讀訊息」。
+ * 頭像是自己用 svg 畫的日式可愛風（齊瀏海、櫻花髮夾、和服領）：原本是酒紅對話框，看得出是聊天但沒有個性，
+ * 換成一個人的臉，「有人傳訊息給你」才成立。「點了做什麼」交給下方那行字講，紅色數字照樣講未讀。
+ * 不用網路上的插圖：授權要逐張確認（見 assets/topics/CREDITS.md），自己畫的沒有這個問題，也能跟著主題色。
  * 未讀大部分時候都有：沒有別的訊息的日子，她每天會傳一句問候（data.tsx 的 yuiDaily）。
  *
  * 只露一顆，不攤開訊息內容：它常駐在每個分頁上，攤開的長條會一直擋內容。
@@ -27,16 +29,50 @@ import { useJlptFabShown } from './JlptFab';
  */
 const TABS = new Set(['Home', 'Course', 'Readings', 'AI', 'Words', 'Me']);
 const TAB_BAR_H = 86;
-const W = 58;
-const H = 54;
+const SIZE = 58;
 /** 首頁右下角已經有日檢那顆（66＋上方留給 ✕ 的 14），疊在它上面、隔一小段 */
 const ABOVE_JLPT = 66 + 14 + space.sm;
 
-/**
- * 對話框的外形：圓角方框，左下拖一個尾巴（對方傳來的訊息，尾巴朝左）。
- * 用 svg 畫：RN 的 View 做不出那個尾巴，疊旋轉方塊的話邊界在實機上會看到接縫。
- */
-const BUBBLE = 'M21 2 H37 A19 19 0 0 1 56 21 V25 A19 19 0 0 1 37 44 H23 L11 52 L14 42 A19 19 0 0 1 2 25 V21 A19 19 0 0 1 21 2 Z';
+const HAIR = '#2B2024';
+const SKIN = '#FFE8D9';
+const SAKURA = '#FFB7C5';
+
+/** ゆい的臉（viewBox 64×64）。底色用主題的酒紅，和首頁訊息卡、橫幅是同一個人 */
+function YuiFace({ bg }: { bg: string }) {
+  return (
+    <Svg width={SIZE} height={SIZE} viewBox="0 0 64 64">
+      <Defs>
+        <ClipPath id="yuiClip"><Circle cx={32} cy={32} r={30} /></ClipPath>
+      </Defs>
+      <Circle cx={32} cy={32} r={30} fill={bg} />
+      <G clipPath="url(#yuiClip)">
+        {/* 後面的頭髮：妹妹頭，兩側垂到下巴 */}
+        <Path d="M12 33 C12 17 21 10 32 10 C43 10 52 17 52 33 L52 49 C52 52 49 53 46 52 L18 52 C15 53 12 52 12 49 Z" fill={HAIR} />
+        {/* 和服：白底、交疊的衣領 */}
+        <Path d="M12 64 C14 55 22 51 32 51 C42 51 50 55 52 64 Z" fill="#FFFFFF" />
+        <Path d="M25 52.5 L32 60 L39 52.5" stroke={bg} strokeWidth={2.2} fill="none" strokeLinejoin="round" />
+        <Ellipse cx={32} cy={36} rx={14.5} ry={14} fill={SKIN} />
+        {/* 齊瀏海（姫カット），中間兩道細縫讓它不像一塊帽子 */}
+        <Path d="M17 31 L17 25 C17 19 24 15.5 32 15.5 C40 15.5 47 19 47 25 L47 31 C44 30 41 29.6 38 29.6 L37 26.5 L35.5 29.6 L28.5 29.6 L27 26.5 L26 29.6 C23 29.6 20 30 17 31 Z" fill={HAIR} />
+        {/* 瞇眼笑 */}
+        <Path d="M23.5 38 Q26 35.2 28.5 38" stroke={HAIR} strokeWidth={1.9} fill="none" strokeLinecap="round" />
+        <Path d="M35.5 38 Q38 35.2 40.5 38" stroke={HAIR} strokeWidth={1.9} fill="none" strokeLinecap="round" />
+        <Ellipse cx={22.5} cy={42} rx={3.2} ry={1.9} fill="#FF97A8" opacity={0.75} />
+        <Ellipse cx={41.5} cy={42} rx={3.2} ry={1.9} fill="#FF97A8" opacity={0.75} />
+        <Path d="M30.2 43.6 Q32 45.4 33.8 43.6" stroke="#C0505F" strokeWidth={1.5} fill="none" strokeLinecap="round" />
+        {/* 櫻花髮夾 */}
+        <G transform="translate(45 20)">
+          {[0, 72, 144, 216, 288].map(a => (
+            <Ellipse key={a} cx={0} cy={-2.6} rx={2} ry={2.6} fill={SAKURA} transform={`rotate(${a})`} />
+          ))}
+          <Circle cx={0} cy={0} r={1.2} fill="#F6C945" />
+        </G>
+      </G>
+      {/* 白邊：首頁上半是深色殼、下半是白面板，兩種底上都要收得住輪廓 */}
+      <Circle cx={32} cy={32} r={30} fill="none" stroke="#FFFFFF" strokeWidth={2.5} />
+    </Svg>
+  );
+}
 
 export default function YuiFab({ route, onOpen }: { route: string | null; onOpen: (m: InboxMsg | null) => void }) {
   const t = useTheme();
@@ -65,37 +101,31 @@ export default function YuiFab({ route, onOpen }: { route: string | null; onOpen
       <Pressable tapId={msg ? 'ゆい浮標（未讀）' : 'ゆい浮標'} accessibilityRole="button"
         accessibilityLabel={msg ? `ゆい傳來 1 則訊息：${msg.zh || msg.ja}。點一下回覆` : '跟ゆい聊天'}
         onPress={press} hitSlop={6}
-        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, transform: [{ scale: pressed ? 0.94 : 1 }] })}>
-        {/* 旁邊常駐一行字：只有一個對話框的話，沒人猜得出點下去是「跟ゆい聊天」（日檢那顆也是同一個教訓）。
+        style={({ pressed }) => ({ alignItems: 'center', gap: 4, transform: [{ scale: pressed ? 0.94 : 1 }] })}>
+        {/* 陰影下在外層：svg 本身沒有陰影，iOS 會沿著畫出來的形狀描 */}
+        <View style={{ width: SIZE, height: SIZE, borderRadius: SIZE / 2, shadowColor: '#000', shadowOpacity: 0.22, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 8 }}>
+          <YuiFace bg={t.primary} />
+          {msg ? <Animated.View style={{
+            position: 'absolute', top: -4, right: -4, minWidth: 22, height: 22, paddingHorizontal: 5,
+            borderRadius: radius.pill, backgroundColor: t.danger, borderWidth: 2, borderColor: '#FFFFFF',
+            alignItems: 'center', justifyContent: 'center', transform: [{ scale: pop }],
+          }}>
+            {/* 一次只留一則（見 inbox.ts），數字永遠是 1；寫成數字而不是一個點，才是「未讀訊息」的樣子 */}
+            <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800', includeFontPadding: false }}>1</Text>
+          </Animated.View> : null}
+        </View>
+        {/* 頭像下方常駐一行字：只有頭像的話，沒人猜得出點下去是「跟ゆい聊天」（日檢那顆也是同一個教訓）。
+            放在下面不放旁邊：放旁邊會往左伸進內容區，擋到卡片和列表的右半邊。
             只寫動作、不寫訊息內容——內容攤開會一直擋畫面，而且首頁卡和橫幅已經講過了 */}
         <View style={{
-          height: 30, paddingHorizontal: 12, borderRadius: radius.pill, backgroundColor: t.surface, justifyContent: 'center',
-          shadowColor: '#000', shadowOpacity: 0.14, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 6,
+          height: 22, paddingHorizontal: 8, borderRadius: radius.pill, backgroundColor: t.surface, justifyContent: 'center',
+          shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 4,
         }}>
-          <Text style={{ fontSize: 13, fontWeight: '800', letterSpacing: -0.3, color: msg ? t.primary : t.ink }}>
+          <Text style={{ fontSize: 11, fontWeight: '800', letterSpacing: -0.3, color: msg ? t.primary : t.ink }}>
             {msg?.kind === 'quiz' ? '打開ゆい的小考' : msg ? '開啟今天的對話' : '跟ゆい聊天'}
           </Text>
         </View>
-        {/* 陰影下在外層：svg 本身沒有陰影，iOS 會沿著畫出來的形狀描 */}
-        <View style={{ width: W, height: H, shadowColor: '#000', shadowOpacity: 0.22, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 8 }}>
-          <Svg width={W} height={H} viewBox="0 0 58 54" style={{ position: 'absolute' }}>
-            {/* 白邊：首頁上半是深色殼、下半是白面板，酒紅框在兩種底上都要收得住輪廓 */}
-            <Path d={BUBBLE} fill={t.primary} stroke="#FFFFFF" strokeWidth={2} strokeLinejoin="round" />
-          </Svg>
-          {/* 框裡寫她名字的第一個假名：和首頁訊息卡、通知橫幅同一個「ゆ」，看到就知道是誰傳的 */}
-          <View style={{ position: 'absolute', top: 2, left: 2, width: 54, height: 42, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ fontFamily: fonts.serifMedium, fontSize: 22, color: '#FFFFFF', includeFontPadding: false }}>ゆ</Text>
-          </View>
-        </View>
 
-        {msg ? <Animated.View style={{
-          position: 'absolute', top: -6, right: -6, minWidth: 22, height: 22, paddingHorizontal: 5,
-          borderRadius: radius.pill, backgroundColor: t.danger, borderWidth: 2, borderColor: '#FFFFFF',
-          alignItems: 'center', justifyContent: 'center', transform: [{ scale: pop }],
-        }}>
-          {/* 一次只留一則（見 inbox.ts），數字永遠是 1；寫成數字而不是一個點，才是「未讀訊息」的樣子 */}
-          <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800', includeFontPadding: false }}>1</Text>
-        </Animated.View> : null}
       </Pressable>
     </View>
   );
