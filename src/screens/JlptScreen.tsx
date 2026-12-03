@@ -30,7 +30,7 @@ export default function JlptScreen({ navigation }: StackProps<'Jlpt'>) {
   const qs = questionsOf(lv);
   const points = pointsOf(lv);
   const words = wordsOf(lv);
-  // 分頁而不是「顯示全部」：一級 50 個全攤開，下面的重點整理會被推到七八個畫面以外
+  // 分頁而不是「顯示全部」：一級 70 個全攤開，下面的重點整理會被推到七八個畫面以外
   const pages = Math.ceil(words.length / WORDS_PER_PAGE);
   const shownWords = words.slice(page * WORDS_PER_PAGE, (page + 1) * WORDS_PER_PAGE);
   const answered = qs.filter(q => q.id in d.progress.jlpt);
