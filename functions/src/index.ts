@@ -654,7 +654,16 @@ ${numbered([RULE_PRAISE, RULE_CORRECTION, ruleHints(level), RULE_FRAME, RULE_FOL
 correction 有內容時格式為 {"corrected":"更自然的日文","explanation":"繁體中文說明"}`;
 
   const transcript = recent.map(m => `${m.role === 'user' ? '學習者' : '角色'}：${m.content}`).join('\n');
-  const r = await askClaude(uid, 'chat', system, [{ role: 'user', content: `最近的對話紀錄：\n${transcript}` }], 600, chatCoachSchema, false);
+  /**
+   * 最後一句另外單獨標出來，不讓模型自己從紀錄裡找。
+   * 實測：第二句「マンガが好きです。」沒什麼好改，模型就回頭稱讚、糾正第一句，
+   * 而畫面是把這份貼在第二句下面——看起來像在說他剛說的那句，其實不是。
+   */
+  const lastUser = [...recent].reverse().find(m => m.role === 'user')?.content;
+  const focus = lastUser
+    ? `\n\n學習者最後一句（praise 和 correction **只能**針對這一句，紀錄裡更早的句子已經評過了，不要再提）：\n「${lastUser}」\n這句沒有要改的就填 null，稱讚也只從這句裡找。`
+    : '';
+  const r = await askClaude(uid, 'chat', system, [{ role: 'user', content: `最近的對話紀錄：\n${transcript}${focus}` }], 600, chatCoachSchema, false);
   return coachFields(r);
 }
 

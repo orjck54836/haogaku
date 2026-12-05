@@ -92,8 +92,11 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
   const [history, setHistory] = useState<ChatMsg[]>(opening ? [{ role: 'assistant', content: opening }] : []);
   // 第一句的提示是手寫的：固定開場白見 content/openingHints，ゆい因上課／讀物傳來的訊息見 lib/inbox 的 eventHints。
   // followUp 那種 AI 寫的訊息認不出來，沒有提示
-  const firstHints = opener ? eventHints(opener.ja)
-    : opening ? openingHints[scenario.id.replace(/^t-/, '')] : undefined;
+  // ゆい的 welcome 就是「交朋友」的固定開場白，走 opener 這條路但 eventHints 不認得它，
+  // 新人第一次跟她聊天就一個提示都沒有。所以 opener 認不出來時，只要那句正好是這個情境的開場白，就用開場白的提示；
+  // 不是同一句的話不能借（提示是對著那一句寫的，答非所問比沒有更糟）
+  const firstHints = (opener ? eventHints(opener.ja) : undefined)
+    ?? (opening && opening === scenario.opening ? openingHints[scenario.id.replace(/^t-/, '')] : undefined);
   const [hints, setHints] = useState<{ ja: string; zh: string }[]>(firstHints?.hints ?? []);
   const [frame, setFrame] = useState<ChatReply['frame'] | null>(firstHints?.frame ?? null);
   const [frameOpen, setFrameOpen] = useState(false);
@@ -540,7 +543,10 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
               <View style={{ flex: 1 }}>
                 <T variant="small" style={{ fontWeight: '700' }}>{'慢慢來，說錯也沒關係'}</T>
                 <T variant="caption" color={t.sub} style={{ marginTop: 2, lineHeight: 18 }}>
-                  {frame ? '試試下面的填空句，只要選一個詞就好。打中文也可以喔' : '點下面的句子就能直接用。不會的話打中文也可以喔'}
+                  {/* 只在下面真的有東西時才叫他點：沒提示還說「點下面的句子」，他會以為畫面壞了 */}
+                  {frame ? '試試下面的填空句，只要選一個詞就好。打中文也可以喔'
+                    : hints.length ? '點下面的句子就能直接用。不會的話打中文也可以喔'
+                    : '想到什麼就打什麼，不會的話打中文也可以喔'}
                 </T>
               </View>
             </View>
