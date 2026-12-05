@@ -1147,12 +1147,20 @@ async function countLessons(uid: string | undefined, raw: unknown) {
     }
     const i = idx(p.step);
     if (i === null) continue;
-    const key = `${lesson}｜${i}`;
+    /**
+     * 同一個課程 id 在初級／進階是不同的內容（步數也不同），漏斗要分開記。
+     * 2026-12-05 前混在一起：初級 7 步的「上完」被畫在進階 10 步那條的第 8 步，
+     * 看起來像一大群人卡在那一題。新版 App 送 `v`（程度）；舊版沒有，就用總步數分，
+     * 至少步數不同的兩份不會疊在一起。lesson_wrong 舊版連 total 都沒有，只能記在沒分版的 key 上
+     */
+    const tag = p.v === 'L2' || p.v === 'L3' ? p.v : idx(p.total) ? `${idx(p.total)}` : '';
+    const lid = tag ? `${lesson}#${tag}` : lesson;
+    const key = `${lid}｜${i}`;
     if (e.name === 'lesson_wrong') { add('w', key); continue; }
     add('s', key);
     if (p.first === true) add('f', key);
     const total = idx(p.total);
-    if (total) n[lesson] = total;
+    if (total) n[lid] = total;
     if (p.kind === 'learn' || p.kind === 'choice') k[key] = p.kind;
   }
   const maps = Object.fromEntries(Object.entries(inc)

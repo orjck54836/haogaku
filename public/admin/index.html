@@ -270,7 +270,7 @@
       <strong>每一堂課的逐步人數</strong>
       <div id="lsLessons" style="margin-top:8px"></div>
       <p class="faint" style="margin:10px 0 0">「答錯」是那一步第一次就答錯的人數。從中途接著上的人不會出現在前面幾步，所以偶爾後一步會比前一步多。
-      從 2026-11-27 那版開始記錄。</p>
+      從 2026-11-27 那版開始記錄。同一堂課初級和進階是不同內容，分開列；標「舊資料」的是 12/05 以前兩階混在一起的紀錄，看不準。</p>
     </div>
     <div class="panel" style="margin-top:12px">
       <strong>課後回饋「這堂課怎麼樣？」</strong>
@@ -751,6 +751,13 @@ function renderLessons() {
   }
   const list = [...lessons.values()].map(l => ({ ...l, start: l.steps[0] ?? 0, done: l.steps[l.total] ?? 0 }))
     .filter(l => l.total).sort((a, b) => b.start - a.start);
+  // id 後面的 #L2／#L3／#7 是內容版本（見 functions 的 countLessons）：同一堂課初級和進階內容不同，分開畫漏斗。
+  // 沒有 # 的是 2026-12-05 以前的舊資料，兩階疊在一起，「上完」和中間的步數會互相混到
+  const lsLabel = id => {
+    const [base, tag] = id.split('#');
+    if (!tag) return `${base}（舊資料・兩階混算）`;
+    return `${base}・${tag === 'L2' ? '初級' : tag === 'L3' ? '進階' : `${tag} 步`}`;
+  };
 
   let start = 0, done = 0, worst = null;
   for (const l of list) {
@@ -764,7 +771,7 @@ function renderLessons() {
   $('lsStartNote').textContent = `${list.length} 堂課`;
   $('lsDone').textContent = num(done);
   $('lsDoneNote').textContent = start ? `完成率 ${pct(done, start)}` : '';
-  $('lsWorst').textContent = worst ? `${worst.id} 第 ${worst.i + 1} 步` : '—';
+  $('lsWorst').textContent = worst ? `${lsLabel(worst.id)} 第 ${worst.i + 1} 步` : '—';
   $('lsWorstNote').textContent = worst ? `走到這步的 ${num(worst.base)} 人裡 ${num(worst.drop)} 人沒往下走` : '';
 
   // 人少的時候每堂都攤開；多了只攤前 12 堂，其餘收在 details 裡
@@ -779,7 +786,7 @@ function renderLessons() {
         <span class="track"><span class="fill" style="display:block;width:${(n / max * 100).toFixed(1)}%"></span></span>
         <span class="v">${num(n)}${drop}${w}</span></div>`;
     }).join('');
-    return `<details ${idx < 12 ? 'open' : ''} style="margin:10px 0"><summary><strong>${esc(l.id)}</strong>
+    return `<details ${idx < 12 ? 'open' : ''} style="margin:10px 0"><summary><strong>${esc(lsLabel(l.id))}</strong>
       <span class="faint">　${num(l.start)} 人開始・${num(l.done)} 人上完（${pct(l.done, l.start)}）</span></summary>
       <div class="bars" style="margin-top:6px">${rows}</div></details>`;
   }).join('') : '<p class="faint">這段期間還沒有資料（要等使用者更新到有記錄的那一版）</p>';

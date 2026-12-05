@@ -47,6 +47,27 @@ let sent = 0;
 const seen = new Set<string>();
 
 const appVersion = String(Constants.expoConfig?.version ?? '?').slice(0, 40);
+
+/**
+ * 版號後面接 OTA 那包的 updateId 前 8 碼（和「我的」頁尾、`eas update` 的 id 對得起來）。
+ * 版號只代表 binary：11/24 修掉的 setDoc 錯誤到 12/01 都還以「1.0.2」出現，
+ * 看不出是修法沒用，還是那台根本沒收到更新。`內建` 代表還跑 build 當下的 JS。
+ * 塞在 app 欄位而不是新開一欄：規則用 hasOnly 鎖欄位，新欄位要先部署規則，舊版 App 也不受影響。
+ * 用到才探測：原生模組不在時（Expo Go）不能讓回報錯誤這件事本身丟錯
+ */
+let appTag: string | undefined;
+function appLabel() {
+  if (appTag !== undefined) return appTag;
+  let js = '';
+  try {
+    const { requireOptionalNativeModule } = require('expo-modules-core');
+    if (requireOptionalNativeModule('ExpoUpdates')) {
+      const U = require('expo-updates');
+      if (U?.isEnabled) js = U.updateId ? String(U.updateId).slice(0, 8) : '內建';
+    }
+  } catch { /* 探不到就只留版號 */ }
+  return (appTag = (js ? `${appVersion}·${js}` : appVersion).slice(0, 40));
+}
 const osLabel = `${Platform.OS} ${Platform.Version}`.slice(0, 40);
 
 async function readPending(): Promise<Entry[]> {
@@ -69,7 +90,7 @@ async function send(e: Entry): Promise<boolean> {
   try {
     await addDoc(collection(db, 'clientLogs'), {
       uid, kind: e.kind, message: e.message, detail: e.detail,
-      app: appVersion, os: osLabel, createdAt: e.createdAt,
+      app: appLabel(), os: osLabel, createdAt: e.createdAt,
       // 從送出的時間起算，不是從 createdAt：補送的那幾筆可能是好幾天前的
       expireAt: Timestamp.fromMillis(Date.now() + KEEP_MS),
     });

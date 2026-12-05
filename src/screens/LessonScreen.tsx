@@ -91,6 +91,13 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
    * 往回翻、從單元內容跳回來看過的步驟不重記，不然一個人會在同一步算成好幾個人
    */
   const firstLesson = useRef(d.progress.completed.filter(id => !isReadingLesson(id)).length === 0);
+  /**
+   * 同一個課程 id 在初級和進階是兩份不同的內容（便利商店基本說法：初級手寫 7 步、進階產生的 10 步）。
+   * 不分開記的話後台把兩份疊成一條漏斗：初級的「上完」落在進階的第 8 步，
+   * 看起來像 8 個人裡 6 個在那一步走掉（2026-12-05 實際被這樣誤判過）。
+   * 非主題課（五十音、文法）兩階內容一樣，不帶
+   */
+  const variant = lesson.kind === 'gen' ? d.profile.startLevel : undefined;
   const reached = useRef<Set<number>>(new Set());
   useEffect(() => {
     // 完成記成「第 total 步」：漏斗的終點和每一步用同一把尺，後台才直接相減得出流失
@@ -98,7 +105,7 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
     if (reached.current.has(i)) return;
     reached.current.add(i);
     track('lesson_step', {
-      lesson: lesson.id, step: i, total: lesson.steps.length, first: firstLesson.current,
+      lesson: lesson.id, step: i, total: lesson.steps.length, first: firstLesson.current, ...(variant ? { v: variant } : {}),
       ...(finished ? {} : { kind: lesson.steps[step].type }),
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -171,7 +178,7 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
     } else {
       // 每題只記第一次答錯：要看的是「幾個人在這題卡住」，不是有人連按五個錯的
       if (!wrong.length) {
-        track('lesson_wrong', { lesson: lesson.id, step });
+        track('lesson_wrong', { lesson: lesson.id, step, total: lesson.steps.length, ...(variant ? { v: variant } : {}) });
         // 記在他自己身上：後台的 lesson_wrong 只有全站加總，ゆい小考要知道的是「他」錯了哪題
         d.recordMiss({ lessonId: lesson.id, line: c.line, lineZh: c.lineZh, question: c.question, answer: c.options[c.answer]?.text ?? '' });
       }
