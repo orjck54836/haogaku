@@ -30,7 +30,7 @@ export default function JlptScreen({ navigation }: StackProps<'Jlpt'>) {
   const qs = questionsOf(lv);
   const points = pointsOf(lv);
   const words = wordsOf(lv);
-  // 分頁而不是「顯示全部」：一級 70 個全攤開，下面的重點整理會被推到七八個畫面以外
+  // 分頁而不是「顯示全部」：一級 100 個全攤開，下面的重點整理會被推到七八個畫面以外
   const pages = Math.ceil(words.length / WORDS_PER_PAGE);
   const shownWords = words.slice(page * WORDS_PER_PAGE, (page + 1) * WORDS_PER_PAGE);
   const answered = qs.filter(q => q.id in d.progress.jlpt);
@@ -124,7 +124,7 @@ export default function JlptScreen({ navigation }: StackProps<'Jlpt'>) {
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs,
               borderTopWidth: 1, borderTopColor: t.line, paddingVertical: space.md }}>
               <PageButton icon="chevron-back" label="上一頁" disabled={page === 0} onPress={() => setPage(page - 1)} />
-              {/* 頁數多到排不下一行（每級超過 70 個）才退成「3 / 8」，現在 5 頁直接點數字比較快 */}
+              {/* 頁數多到排不下一行（超過 7 頁）才退成「3 / 10」：數字鈕排不下一行，硬塞會換行 */}
               {pages <= 7 ? Array.from({ length: pages }, (_, i) => (
                 <PageButton key={i} label={`第 ${i + 1} 頁`} text={String(i + 1)} on={i === page} onPress={() => setPage(i)} />
               )) : <T variant="small" color={t.sub} style={{ fontWeight: '700', marginHorizontal: space.sm }}>{`${page + 1} / ${pages}`}</T>}
