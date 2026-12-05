@@ -58,6 +58,14 @@
   .scroll { overflow-x: auto; }
   .scroll table { min-width: 640px; }
   .link { cursor: pointer; text-decoration: underline dotted; }
+  .search { font: inherit; border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; background: var(--panel); min-width: 0; }
+  /* 清單是全員，上千列時整頁會被它佔滿：限高、表頭跟著捲 */
+  .tall { max-height: 560px; overflow: auto; }
+  .tall thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
+  /* 每日矩陣：第一欄（使用者）固定在左邊，橫向捲動時才知道是誰 */
+  .matrix td, .matrix th { padding: 6px 6px; font-size: 12px; text-align: center; white-space: nowrap; }
+  .matrix th:first-child, .matrix td:first-child { position: sticky; left: 0; background: var(--panel); text-align: left; z-index: 2; }
+  .matrix td.cell { min-width: 34px; }
 </style>
 </head>
 <body>
@@ -190,15 +198,20 @@
 
     <div class="panel" style="margin-top:16px">
       <div class="row between">
-        <strong>使用者清單</strong>
+        <strong>使用者清單 <span class="faint" id="ulCount"></span></strong>
         <span class="row">
-          <button type="button" data-ulist="top" aria-pressed="true">XP 最高</button>
-          <button type="button" data-ulist="newest" aria-pressed="false">最新註冊</button>
+          <input id="ulSearch" class="search" placeholder="搜尋 uid 或暱稱" autocomplete="off">
+          <button type="button" data-ulist="xp" aria-pressed="true">XP 最高</button>
+          <button type="button" data-ulist="created" aria-pressed="false">最新註冊</button>
+          <button type="button" data-ulist="last" aria-pressed="false">最近活躍</button>
+          <button type="button" data-ulist="ai" aria-pressed="false">AI 用最多</button>
         </span>
       </div>
-      <div class="scroll">
+      <div class="scroll tall">
         <table>
-          <thead><tr><th>使用者</th><th>暱稱</th><th>帳號</th><th>XP</th><th>課程</th><th>單字</th><th>連續</th><th>提醒</th><th>註冊</th><th>最後活躍</th></tr></thead>
+          <thead><tr><th>使用者</th><th>暱稱</th><th>帳號</th><th>XP</th><th>課程</th><th>單字</th><th>連續</th>
+            <th title="今天扣了幾次 AI 額度（含分析）">今天 AI</th><th id="ulAiHead" title="成本區選的期間內，各種 AI 呼叫的總次數">期間 AI</th>
+            <th>提醒</th><th>註冊</th><th>最後活躍</th></tr></thead>
           <tbody id="userList"></tbody>
         </table>
       </div>
@@ -355,6 +368,28 @@
         Chirp3-HD US$30、Neural2 US$16 per 1M 字元；匯率 1 USD = 32 TWD）。
         資料庫只存用量不存金額，單價改了把 PRICES 改掉就會整段重算。
         不含 Cloud Functions 常駐實例的固定成本（約 NT$300〜600／月）。
+      </p>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <div class="row between">
+        <strong>每人每日 AI 用量</strong>
+        <span class="row">
+          <span class="faint" id="dailyCount"></span>
+          <input id="dailySearch" class="search" placeholder="搜尋 uid" autocomplete="off">
+          <button type="button" data-dmetric="calls" aria-pressed="true">次數</button>
+          <button type="button" data-dmetric="cost" aria-pressed="false">成本</button>
+        </span>
+      </div>
+      <div class="scroll tall" style="margin-top:10px">
+        <table class="matrix">
+          <thead id="dailyHead"></thead>
+          <tbody id="dailyRows"></tbody>
+        </table>
+      </div>
+      <p class="faint" style="margin:10px 0 0">
+        一格是一個人一天，次數 = 會話＋分析＋課程＋例句＋小考（會話的第二段提示也算一次呼叫）。
+        游標停在格子上看明細。期間跟著上面的 7／30／90 天，只列這段期間有用過 AI 的人。
       </p>
     </div>
 
@@ -928,7 +963,11 @@ function bars(id, entries, { total, label = k => k, fmt = num } = {}) {
 /** 分布的桶要照數字排，不能照人數排（「0」「1–99」「100–499」…） */
 const byBucket = m => Object.entries(m).sort((a, b) => parseInt(a[0]) - parseInt(b[0]));
 
-let stats = null, ulist = 'top';
+let stats = null, ulist = 'xp';
+/** 成本區讀進來的 costs 文件。使用者清單的「期間 AI」和每日矩陣都從這份算，不另外再讀一次 */
+let costRows = [];
+let dmetric = 'calls';
+const callsOf = r => Object.values(r.calls ?? {}).reduce((t, n) => t + (Number(n) || 0), 0);
 
 async function loadStats() {
   $('statsAt').textContent = '載入中…';
@@ -1012,6 +1051,7 @@ function renderStats() {
   bars('topLessons', l.topLessons, { label: k => k });
   bars('topReadings', l.topReadings, { label: k => k });
   renderUserList();
+  renderDaily();   // 矩陣的暱稱來自這份統計，成本先載完的話要補畫一次
   renderReminders(stats.reminders);
 
   // 付費
@@ -1041,17 +1081,42 @@ function renderStats() {
     </tr>`).join('') : '<tr><td colspan="5" class="faint">還沒有任何檢舉</td></tr>';
 }
 
+function allUsers() {
+  const l = stats.learning;
+  if (l.users) return l.users;
+  // 後端還沒部署到回傳全員的版本時，退回舊的兩份 30 人清單，畫面至少不會空掉
+  const m = new Map([...(l.topUsers ?? []), ...(l.newest ?? [])].map(u => [u.uid, u]));
+  return [...m.values()];
+}
+
 function renderUserList() {
-  const list = stats.learning[ulist === 'top' ? 'topUsers' : 'newest'];
+  if (!stats) return;
+  const aiBy = new Map();
+  for (const r of costRows) aiBy.set(r.uid, (aiBy.get(r.uid) ?? 0) + callsOf(r));
+  const q = $('ulSearch').value.trim().toLowerCase();
+  const all = allUsers();
+  const list = all
+    .filter(u => !q || u.uid.toLowerCase().includes(q) || (u.name ?? '').toLowerCase().includes(q))
+    .map(u => ({ ...u, aiPeriod: aiBy.get(u.uid) ?? 0 }))
+    .sort({
+      xp: (a, b) => b.xp - a.xp,
+      created: (a, b) => b.created - a.created,
+      last: (a, b) => b.last - a.last,
+      ai: (a, b) => b.aiPeriod - a.aiPeriod || (b.aiToday ?? 0) - (a.aiToday ?? 0),
+    }[ulist]);
+  $('ulCount').textContent = q ? `${list.length}／${all.length} 人` : `共 ${all.length} 人`;
+  $('ulAiHead').textContent = `近 ${days} 天 AI`;
   $('userList').innerHTML = list.length ? list.map(u => `<tr>
       <td class="uid link" data-uid="${esc(u.uid)}">${esc(u.uid.slice(0, 10))}…</td>
       <td>${esc(u.name || '—')}</td>
       <td>${u.anon ? '<span class="faint">訪客</span>' : '已綁定'}</td>
       <td>${num(u.xp)}</td><td>${u.lessons}</td><td>${u.words}</td><td>${u.streak || '—'}</td>
+      <td>${u.aiToday ? `${u.aiToday}${u.reportsToday ? `<span class="faint">（析 ${u.reportsToday}）</span>` : ''}` : '<span class="faint">—</span>'}</td>
+      <td>${u.aiPeriod ? num(u.aiPeriod) : '<span class="faint">—</span>'}</td>
       <td>${remCell(u.rem)}</td>
       <td class="faint">${u.created ? esc(dayOfMs(u.created)) : '—'}</td>
       <td>${esc(ago(u.last))}</td>
-    </tr>`).join('') : '<tr><td colspan="10" class="faint">還沒有使用者</td></tr>';
+    </tr>`).join('') : `<tr><td colspan="12" class="faint">${q ? '找不到符合的使用者' : '還沒有使用者'}</td></tr>`;
 }
 
 /** 使用者清單的「提醒」欄：權限 → 最後一次確定收到。滑過去看細節 */
@@ -1091,9 +1156,18 @@ for (const b of document.querySelectorAll('[data-ulist]')) {
   b.onclick = () => {
     ulist = b.dataset.ulist;
     for (const x of document.querySelectorAll('[data-ulist]')) x.setAttribute('aria-pressed', String(x === b));
-    if (stats) renderUserList();
+    renderUserList();
   };
 }
+$('ulSearch').addEventListener('input', renderUserList);
+for (const b of document.querySelectorAll('[data-dmetric]')) {
+  b.onclick = () => {
+    dmetric = b.dataset.dmetric;
+    for (const x of document.querySelectorAll('[data-dmetric]')) x.setAttribute('aria-pressed', String(x === b));
+    renderDaily();
+  };
+}
+$('dailySearch').addEventListener('input', renderDaily);
 
 // 點任何 uid 就帶進查詢框：看到可疑的人，下一步幾乎都是查他的訂閱和錯誤紀錄
 document.addEventListener('click', ev => {
@@ -1116,7 +1190,10 @@ async function load() {
   try {
     const from = taipeiDay(days - 1);
     const snap = await getDocs(query(collection(db, 'costs'), where('date', '>=', from)));
-    render(snap.docs.map(d => d.data()));
+    costRows = snap.docs.map(d => d.data());
+    render(costRows);
+    renderDaily();
+    renderUserList();
   } catch (e) {
     // 最常見的是沒有 admins/{uid} 那筆，規則擋下來
     $('error').textContent = '讀取失敗：' + (e?.message ?? e)
@@ -1176,6 +1253,57 @@ function render(rows) {
     <td>${num(u.in)}</td><td>${num(u.out)}</td><td>${num(u.chars)}</td>
     <td><strong>${nt(u.cost)}</strong></td>
   </tr>`).join('') : '<tr><td colspan="11" class="faint">這段期間還沒有任何用量</td></tr>';
+}
+
+const KIND_LABEL = { chat: '會話', report: '分析', lesson: '課程', example: '例句', quiz: '小考' };
+
+/**
+ * 每人每日的矩陣。資料就是 costs/{uid}_{日期}，一筆文件剛好是一格，不用另外記。
+ * 用 usage/{uid} 的話只剩「今天」：那份每天被覆蓋，是額度用的，不是帳。
+ */
+function renderDaily() {
+  const dayList = Array.from({ length: days }, (_, i) => taipeiDay(i));   // 新的在左：最常看的是這幾天
+  const byUser = new Map();
+  for (const r of costRows) {
+    if (!r.uid) continue;
+    const u = byUser.get(r.uid) ?? { uid: r.uid, days: {}, calls: 0, cost: 0 };
+    const c = costOf(r), n = callsOf(r);
+    if (!n && !(c.ai + c.tts)) continue;
+    u.days[r.date] = { r, n, cost: c.ai + c.tts };
+    u.calls += n; u.cost += c.ai + c.tts;
+    byUser.set(r.uid, u);
+  }
+  const q = $('dailySearch').value.trim().toLowerCase();
+  const names = new Map((stats ? allUsers() : []).map(u => [u.uid, u.name]));
+  const list = [...byUser.values()]
+    .filter(u => !q || u.uid.toLowerCase().includes(q) || (names.get(u.uid) ?? '').toLowerCase().includes(q))
+    .sort((a, b) => dmetric === 'cost' ? b.cost - a.cost : b.calls - a.calls);
+  $('dailyCount').textContent = `${list.length} 人`;
+
+  const val = x => dmetric === 'cost' ? x.cost : x.n;
+  const max = Math.max(1e-9, ...list.flatMap(u => Object.values(u.days).map(val)));
+  const fmt = v => dmetric === 'cost' ? (v < 1 ? v.toFixed(2) : Math.round(v)) : v;
+
+  $('dailyHead').innerHTML = `<tr><th>使用者</th><th>合計</th>${dayList.map(d => `<th title="${d}">${d.slice(5)}</th>`).join('')}</tr>`;
+  $('dailyRows').innerHTML = list.length ? list.map(u => {
+    const name = names.get(u.uid);
+    return `<tr>
+      <td class="uid link" data-uid="${esc(u.uid)}" title="${esc(u.uid)}">${esc(u.uid.slice(0, 10))}…${name ? ` <span class="faint">${esc(name)}</span>` : ''}</td>
+      <td><strong>${dmetric === 'cost' ? nt(u.cost) : num(u.calls)}</strong></td>
+      ${dayList.map(d => {
+        const x = u.days[d];
+        if (!x) return '<td class="cell faint">·</td>';
+        const v = val(x);
+        // 底色深淺 = 佔全表最大格的比例；最淺也留一點，有用過和沒用過要分得出來
+        const a = (0.08 + 0.6 * v / max).toFixed(2);
+        const kinds = Object.entries(x.r.calls ?? {}).filter(([, n]) => n).map(([k, n]) => `${KIND_LABEL[k] ?? k} ${n}`).join('・');
+        const tok = Object.values(x.r.tokens ?? {}).reduce((t, m) => t + (m.in ?? 0) + (m.out ?? 0), 0);
+        const tts = (x.r.tts?.hd ?? 0) + (x.r.tts?.std ?? 0);
+        const tip = `${d}　${kinds || '無 AI 呼叫'}　token ${num(tok)}　語音 ${num(tts)} 字　${nt(x.cost)}`;
+        return `<td class="cell" title="${esc(tip)}" style="background:rgba(168,57,74,${a})${a > 0.45 ? ';color:#fff' : ''}">${fmt(v)}</td>`;
+      }).join('')}
+    </tr>`;
+  }).join('') : `<tr><td colspan="${dayList.length + 2}" class="faint">${q ? '找不到符合的使用者' : '這段期間還沒有任何 AI 用量'}</td></tr>`;
 }
 </script>
 </body>

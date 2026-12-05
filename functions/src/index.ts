@@ -2176,7 +2176,9 @@ export const adminStats = onCall(
     let studiedToday = 0, studied7 = 0, streak3 = 0, maxStreak = 0;
     const today = taipeiDate();
     const weekAgo = dayOf(now - 6 * DAY);
-    const top: { uid: string; name: string; xp: number; lessons: number; words: number; streak: number; anon: boolean; created: number; last: number }[] = [];
+    type UserRow = { uid: string; name: string; xp: number; lessons: number; words: number; streak: number;
+      anon: boolean; created: number; last: number; aiToday: number; reportsToday: number };
+    const top: UserRow[] = [];
 
     const usersSnap = await db.collection('users').select('profile', 'progress.xp', 'progress.completed',
       'progress.streak', 'progress.lastDay', 'progress.chats', 'words').get();
@@ -2216,10 +2218,19 @@ export const adminStats = onCall(
       const m = authMeta.get(d.id);
       top.push({
         uid: d.id, name: String(p.nickname ?? '').slice(0, 20), xp, lessons, words, streak: alive ? streak : 0,
-        anon: m?.anon ?? true, created: m?.created ?? 0, last: m?.last ?? 0,
+        anon: m?.anon ?? true, created: m?.created ?? 0, last: m?.last ?? 0, aiToday: 0, reportsToday: 0,
       });
     }
+    // 清單要列**全員**，不是只列有 users 文件的人：打開 App 沒走完引導就離開的訪客
+    // 只有 Auth 帳號、沒有學習資料，而他們正是流失分析最想看的那一群
+    const seen = new Set(top.map(u => u.uid));
+    for (const [uid, m] of authMeta) {
+      if (seen.has(uid)) continue;
+      top.push({ uid, name: '', xp: 0, lessons: 0, words: 0, streak: 0, anon: m.anon, created: m.created, last: m.last,
+        aiToday: 0, reportsToday: 0 });
+    }
     top.sort((a, b) => b.xp - a.xp);
+    const rowOf = new Map(top.map(u => [u.uid, u]));
 
     // ---- 每日提醒（reminderStatus/{uid}，手機自己回報的）----
     // 提醒是本機排程，後端沒有發送紀錄，這是唯一的資料來源。理由和三層的意思見 reminders.ts 的 reportStatus
@@ -2296,8 +2307,11 @@ export const adminStats = onCall(
     for (const d of usageSnap.docs) {
       if (INTERNAL_UIDS.has(d.id)) continue;
       aiToday++;
-      aiCallsToday += Number(d.get('count')) || 0;
-      reportsToday += Number(d.get('reports')) || 0;
+      const c = Number(d.get('count')) || 0, r = Number(d.get('reports')) || 0;
+      aiCallsToday += c;
+      reportsToday += r;
+      const row = rowOf.get(d.id);
+      if (row) { row.aiToday = c; row.reportsToday = r; }
     }
 
     // ---- 檢舉 ----
@@ -2323,9 +2337,9 @@ export const adminStats = onCall(
         goals, levels, xpBuckets, lessonBuckets,
         topLessons: topN(lessonCount, 15), topReadings: topN(readingCount, 10),
         lessonsTouched: Object.keys(lessonCount).length,
-        topUsers: top.slice(0, 30).map(withRem),
-        // 最新註冊的 30 人：剛上線時最想知道的是「新進來的人有沒有在學」
-        newest: [...top].sort((a, b) => b.created - a.created).slice(0, 30).map(withRem),
+        // 全員，排序交給後台頁面。原本只回 XP 前 30 和最新 30，中間的人在後台完全看不到。
+        // 一人約 250 bytes，一萬人 2.5MB，callable 的回應上限是 10MB——到那個量級再改分頁
+        users: top.map(withRem),
       },
       paid: { prod: paidProd, sandbox: paidSandbox, plans, willChurn, revenue },
       ai: { usersToday: aiToday, callsToday: aiCallsToday, reportsToday },
