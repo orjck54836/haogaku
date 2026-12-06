@@ -17,6 +17,16 @@ const googleScheme = process.env.EXPO_PUBLIC_GOOGLE_IOS_URL_SCHEME
  * 純 JS／樣式／圖片的修正可以 `eas update --branch production` 推給已安裝的測試者；
  * 動到原生（新套件、權限、icon、splash）一律還是要重新 build。
  */
+/**
+ * Meta（FB／IG）廣告 SDK，見 src/lib/metaAds.ts。
+ * ID 從環境變數讀（EAS 的 production 環境要設這兩個），沒設就不加 plugin、metaEnabled 為 false，
+ * JS 那邊就不會碰 SDK——原生模組照樣會被 autolink 進來，沒有 App ID 時呼叫它不保證安全。
+ * 不設 iosUserTrackingPermission：不收 IDFA、不跳「允許追蹤」視窗，歸因走 SKAdNetwork／AEM。
+ */
+const metaAppId = process.env.META_APP_ID;
+const metaClientToken = process.env.META_CLIENT_TOKEN;
+const metaEnabled = !!(metaAppId && metaClientToken);
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: '皓學日語',
@@ -54,6 +64,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   locales: {
     'zh-Hant': { CFBundleDisplayName: '皓學日語' },
   },
+  extra: { ...config.extra, metaEnabled },
   android: {
     ...config.android,
     package: 'com.formaglobal.haogaku',
@@ -87,5 +98,13 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     }],
     // 填好 Google 設定後才啟用，未設定時不影響啟動
     ...(googleScheme ? [['@react-native-google-signin/google-signin', { iosUrlScheme: googleScheme }] as [string, any]] : []),
+    ...(metaEnabled ? [['react-native-fbsdk-next', {
+      appID: metaAppId, clientToken: metaClientToken, displayName: '皓學日語',
+      // 原生層先全關，等 JS 讀到「不要分析我」的選擇才初始化（metaInit）：
+      // 開著的話 SDK 會在 JS 跑起來前就送出第一次開啟，選了不要分析的人也會被記到
+      isAutoInitEnabled: false,
+      autoLogAppEventsEnabled: false,
+      advertiserIDCollectionEnabled: false,
+    }] as [string, any]] : []),
   ],
 });

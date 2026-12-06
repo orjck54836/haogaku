@@ -613,3 +613,17 @@ AI 功能不只有「你一句我一句」的口說。通用 AI 比不過我們�
 畫面歸哪個功能看 `analytics.ts` 的 `FEATURE_OF`，對照表跟著事件寫進文件的 `sf`，後台照它分組、不另抄一份；
 **新增畫面要補進 `FEATURE_OF`**，沒補的會在後台以英文畫面名自成一格。
 人數不能拿各畫面的 `u` 加總成功能的人數：同一人看了主題頁又看課程頁會被算兩次，所以另外送 `ffirst`。
+
+## Meta 廣告 SDK（安裝歸因）
+
+`src/lib/metaAds.ts` ＋ `react-native-fbsdk-next`。只做 App 安裝的投放（預算只夠一條線），
+所以 SDK 只回報**安裝／開啟**和**完成第一堂課**（標準事件 CompletedTutorial），不做登入、分享。
+
+- **ID 走環境變數** `META_APP_ID`／`META_CLIENT_TOKEN`（EAS production 環境要設）。沒設的 build 不加 config plugin、
+  `extra.metaEnabled` 為 false，JS 完全不碰 SDK——原生模組照樣會被 autolink，沒 App ID 時呼叫它不保證安全。
+- **不收 IDFA、不跳「允許追蹤」**：`advertiserIDCollectionEnabled: false`、不設 NSUserTrackingUsageDescription，歸因走 SKAdNetwork／AEM。
+- **原生層的自動初始化和自動回報都關著**，`metaInit()` 讀到「不要分析我」的選擇才打開：
+  開著的話 SDK 在 JS 跑起來前就會送出第一次開啟，選了不分析的人也被記到。
+- 探測要探 `FBAccessToken`／`FBAppEventsLogger`／`FBSettings`：套件 index 一載入就 `new NativeEventEmitter(FBAccessToken)`，
+  模組不在時那行在 iOS 直接丟錯（和 expo-notifications 同一類坑）。這是舊式 NativeModules，不能用 `requireOptionalNativeModule` 探。
+- 裝了這個套件 fingerprint 就變了：**合進 main 之前，main 上推的 OTA 都還是送給舊 runtime；合進去之後要先出新 build，OTA 才收得到**。

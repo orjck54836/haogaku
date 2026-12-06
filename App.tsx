@@ -16,6 +16,7 @@ import { track, flushAnalytics, loadAnalyticsChoice } from './src/lib/analytics'
 import { syncReminders } from './src/lib/reminders';
 import { initErrorLog } from './src/lib/errlog';
 import { watchUpdates } from './src/lib/otaUpdate';
+import { metaInit } from './src/lib/metaAds';
 
 // 放在模組層而不是 useEffect：第一次 render 就丟錯的話，effect 根本還沒跑到
 initErrorLog();
@@ -37,7 +38,7 @@ export default function App() {
   // 切到背景時把還沒送出的事件送掉，不然最後那幾筆會跟著 app 一起消失
   useEffect(() => {
     // 先讀回「不要分析我」的選擇再送第一個事件，不然關掉的人每次冷啟動還是會漏一筆
-    loadAnalyticsChoice().then(() => track('app_open'));
+    loadAnalyticsChoice().then(on => { track('app_open'); metaInit(on); });
     // 重裝或換手機會把排程清掉，但開關還留著——每次冷啟動重排一次最省事，成本是零
     syncReminders();
     const sub = AppState.addEventListener('change', st => { if (st !== 'active') flushAnalytics(); });

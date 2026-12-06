@@ -30,6 +30,7 @@ import { ReviewState, emptyReview } from '../lib/review';
 import { isReadingLesson, readingById } from '../content/readings';
 import { lessonRef } from '../content/curriculum';
 import { track, setUserProps } from '../lib/analytics';
+import { metaFirstLesson } from '../lib/metaAds';
 import { practicedToday, reminderHour, setYuiReminder, setStreakReminder } from '../lib/reminders';
 import { InboxMsg, nextDelivery, parseInbox, YUI_SCENARIO, yuiEventFor, yuiDailyFor, yuiQuizInvite, EVENT_DELAY_MS, INBOX_TTL_MS } from '../lib/inbox';
 import { LessonMiss, MAX_MISSES, missKey, quizMaterial, QUIZ_MIN } from '../lib/learner';
@@ -802,7 +803,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
         track(isReadingLesson(id) ? 'reading_complete' : 'lesson_complete', { level: ref.current.profile.startLevel });
         // 「有沒有完成第一堂課」是留存最強的單一指標，所以另外送一筆。
         // GA4 的轉換要能單獨選一個事件名，混在 lesson_complete 的參數裡挑不出來。
-        if (!isReadingLesson(id) && done === 0) track('first_lesson_complete', { level: ref.current.profile.startLevel });
+        if (!isReadingLesson(id) && done === 0) {
+          track('first_lesson_complete', { level: ref.current.profile.startLevel });
+          // 同一個時間點也回報給 Meta：之後廣告可以改成找「會上完第一堂」的人，而不只是會裝的人
+          metaFirstLesson();
+        }
         yuiAfter(id);
       }
     },
