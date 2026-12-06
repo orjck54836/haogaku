@@ -4,454 +4,742 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>皓學營運後台</title>
+<link rel="icon" href="/admin/logo.png">
 <style>
   :root {
-    --surface: #FCFCFB; --panel: #FFFFFF; --ink: #1A1614; --sub: #6B625C; --faint: #9A918B;
-    --line: #E7E1DA;
+    --bg: #FFFFFF; --side: #F7F6F4; --panel: #FFFFFF; --soft: #F4F2EF; --ink: #1A1614; --sub: #6B625C; --faint: #A39A94;
+    --line: #EEEAE5;
+    /* 品牌色取自 logo 的「皓學」字色；只用在選中、主要按鈕和標記，不拿來當資料色 */
+    --brand: #8E1B31; --brand-soft: #F9ECEE;
     /* 兩條數列的顏色通過 dataviz 的六項檢查（亮色底，CVD ΔE 10.8 / 一般視覺 18.3） */
     --ai: #A8394A; --tts: #9A7B16;
+    --up: #1E8A4C; --down: #C2402F;
+    --side-w: 248px;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--surface); color: var(--ink);
-    font: 15px/1.5 -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; }
-  .wrap { max-width: 1040px; margin: 0 auto; padding: 24px 16px 64px; }
-  h1 { font-size: 22px; font-weight: 800; letter-spacing: -0.3px; margin: 0; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.5 -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; -webkit-font-smoothing: antialiased; }
   .muted { color: var(--sub); }
   .faint { color: var(--faint); font-size: 13px; }
-  button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
-    border-radius: 999px; padding: 7px 15px; cursor: pointer; }
-  button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  button { font: inherit; font-size: 13px; font-weight: 600; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+    border-radius: 999px; padding: 7px 15px; cursor: pointer; transition: background .15s, border-color .15s; }
+  button:hover { background: var(--soft); }
+  button[aria-pressed="true"] { background: var(--brand); color: #fff; border-color: var(--brand); }
+  button:disabled { opacity: .6; cursor: default; }
+  /* 主要動作做成淡底品牌字（參考稿的 Add Lead），整顆實心色塊留給選中狀態，兩者才分得開 */
+  button.primary { background: var(--brand-soft); color: var(--brand); border-color: transparent; }
+  button.primary:hover { background: #F3DDE1; }
   .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .between { justify-content: space-between; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 18px; }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 18px 0; }
-  .kpi .label { font-size: 13px; color: var(--sub); }
-  .kpi .value { font-size: 28px; font-weight: 800; letter-spacing: -0.5px; margin-top: 4px; }
-  .kpi .note { font-size: 12px; color: var(--faint); margin-top: 2px; }
+  .hide { display: none !important; }
+  .err { color: var(--down); }
+  code { font-size: 12px; background: var(--soft); padding: 1px 5px; border-radius: 6px; }
+  a { color: inherit; }
+
+  /* ---------- 外框：全高側欄＋右側頂列＋一次只顯示一頁 ----------
+     舊版十個區塊一路往下排，找一個數字要捲十幾個螢幕；改成分頁，每頁只放同一件事。
+     側欄固定在左邊整個高度，內容捲動時導覽和品牌都還在 */
+  .logo { width: 40px; height: 40px; border-radius: 12px; background: #fff; border: 1px solid var(--line);
+    display: grid; place-items: center; overflow: hidden; flex: none; }
+  .logo img { width: 116%; height: 116%; object-fit: cover; }
+  .top { position: sticky; top: 0; z-index: 20; background: rgba(255,255,255,.9);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  /* 登入後品牌移到側欄，頂列讓出左邊；用 :has 判斷，不必在 JS 裡多管一個 class */
+  body:has(#app:not(.hide)) .top { margin-left: var(--side-w); }
+  body:has(#app:not(.hide)) .top .brand { display: none; }
+  .top-in { padding: 0 32px; height: 64px; display: flex; align-items: center; gap: 14px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 800; letter-spacing: -0.3px; margin: 0; }
+  /* 沒登入時沒有分頁可言，麵包屑只在登入後出現 */
+  .crumb { display: none; }
+  body:has(#app:not(.hide)) .crumb { display: inline; }
+  .crumb { font-size: 13px; color: var(--faint); font-weight: 600; }
+  .crumb b { color: var(--ink); font-weight: 700; }
+  .top .grow { flex: 1; }
+  .who { display: flex; align-items: center; gap: 8px; }
+  .avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--brand-soft); color: var(--brand);
+    display: grid; place-items: center; font-weight: 800; font-size: 13px; }
+
+  .shell { display: block; }
+  .side { position: fixed; left: 0; top: 0; bottom: 0; width: var(--side-w); z-index: 25; background: var(--side);
+    border-right: 1px solid var(--line); padding: 16px 14px 20px; display: flex; flex-direction: column; gap: 1px; overflow-y: auto; }
+  .ws { display: flex; align-items: center; gap: 12px; padding: 4px 6px 18px; }
+  .ws .name { font-size: 15px; font-weight: 800; letter-spacing: -0.3px; line-height: 1.25; }
+  .ws .sub { font-size: 12px; color: var(--faint); font-weight: 500; }
+  .side .grp { font-size: 11px; font-weight: 700; color: var(--faint); letter-spacing: .12em; margin: 18px 10px 6px;
+    display: flex; align-items: center; gap: 6px; }
+  .side .grp::before { content: ""; width: 5px; height: 5px; border-left: 1.5px solid currentColor; border-top: 1.5px solid currentColor;
+    transform: rotate(45deg); margin: 2px 2px 0 1px; }
+  .side a { display: flex; align-items: center; gap: 11px; padding: 8px 10px; border-radius: 10px;
+    color: #4A433E; text-decoration: none; font-size: 14px; font-weight: 500; }
+  .side a svg { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.7;
+    stroke-linecap: round; stroke-linejoin: round; color: var(--faint); }
+  .side a:hover { background: rgba(26,22,20,.04); color: var(--ink); }
+  .side a[aria-current="page"] { background: #fff; color: var(--ink); font-weight: 700; box-shadow: 0 1px 2px rgba(26,22,20,.06); }
+  .side a[aria-current="page"] svg { color: var(--brand); }
+  .side a .badge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 6px;
+    background: var(--brand); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+  .side .foot { margin-top: auto; padding: 14px 10px 0; font-size: 12px; color: var(--faint); }
+
+  main { margin-left: var(--side-w); padding: 26px 32px 80px; }
+  .page { min-width: 0; max-width: 1400px; }
+  .ph { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px 16px; flex-wrap: wrap; margin-bottom: 20px; }
+  h2 { font-size: 24px; font-weight: 800; letter-spacing: -0.4px; margin: 0; }
+  .lede { margin: 4px 0 0; color: var(--sub); font-size: 13px; }
+  h3 { font-size: 14px; font-weight: 700; margin: 0; }
+
+  @media (max-width: 860px) {
+    body:has(#app:not(.hide)) .top { margin-left: 0; }
+    body:has(#app:not(.hide)) .top .brand { display: flex; }
+    .top-in { padding: 0 16px; height: 56px; }
+    body:has(#app:not(.hide)) .crumb, .top #who { display: none; }
+    .side { position: sticky; top: 56px; width: auto; bottom: auto; z-index: 15; flex-direction: row; overflow-x: auto; gap: 4px;
+      padding: 8px 16px; border-right: 0; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+    .side::-webkit-scrollbar { display: none; }
+    .side .grp, .side .ws, .side .foot { display: none; }
+    .side a { white-space: nowrap; padding: 6px 12px; flex: none; }
+    main { margin-left: 0; padding: 16px 16px 64px; }
+    h2 { font-size: 22px; }
+  }
+
+  /* 期間切換：同一組選項做成一條膠囊，和「頁內分頁」的底線樣式分開，一看就知道哪個是篩選 */
+  .pills { display: inline-flex; background: var(--soft); border-radius: 999px; padding: 3px; gap: 2px; }
+  /* 窄螢幕時膠囊整條橫捲，不讓每顆按鈕被擠成直排 */
+  .pills { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .pills button { white-space: nowrap; flex: none; border: 0; background: transparent; color: var(--sub); padding: 5px 13px; font-size: 13px; }
+  .pills button[aria-pressed="true"] { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px rgba(26,22,20,.12); }
+  .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); margin: 0 0 20px; overflow-x: auto; scrollbar-width: none; }
+  .tabs button { border: 0; border-radius: 0; background: none; padding: 11px 14px; color: var(--sub); font-size: 14px; font-weight: 500;
+    border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+  .tabs button:hover { color: var(--ink); background: none; }
+  .tabs button[aria-selected="true"] { color: var(--brand); font-weight: 700; border-bottom-color: var(--brand); }
+  .tabs button .n { color: var(--faint); font-weight: 500; font-size: 12px; margin-left: 4px; }
+
+  /* 說明文字預設收起：數字怎麼算的只有第一次看需要，每次都攤開會把畫面拉長一倍 */
+  details.help { margin-top: 12px; }
+  details.help > summary { cursor: pointer; color: var(--faint); font-size: 13px; list-style: none; display: inline-flex; gap: 6px; align-items: center; }
+  details.help > summary::-webkit-details-marker { display: none; }
+  details.help > summary::before { content: "i"; width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--faint);
+    font: italic 700 10px/14px Georgia, serif; text-align: center; }
+  details.help[open] > summary { color: var(--sub); }
+  details.help p { margin: 8px 0 0; color: var(--sub); font-size: 13px; line-height: 1.7; }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 20px 22px; }
+  .panel + .panel, .kpis + .panel, .grid2 + .panel, .panel + .grid2, .kpis + .kpis, .kpis + .grid2 { margin-top: 16px; }
+  .ptitle { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 30px; }
+  /* 欄數寫死成 3／4／6 的因數，不用 auto-fit：auto-fit 在中間寬度會排成 4＋1，落單的那格很難看。
+     看的是內容區寬度（container query），不是視窗寬度——側欄收起來時內容區會突然變寬 */
+  main { container-type: inline-size; min-width: 0; }
+  /* KPI 是一條分格的帶子，不是一張張浮起來的卡：格線用 1px gap 透出底色畫，
+     換行成 2 欄、3 欄時分隔線自動跟著對齊，不必逐格判斷要不要畫左框 */
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; margin: 0 0 16px;
+    background: var(--line); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; }
+  .kpis.k3 { grid-template-columns: repeat(3, 1fr); }
+  .kpis.k6 { grid-template-columns: repeat(3, 1fr); }
+  @container (min-width: 900px) { .kpis.k6 { grid-template-columns: repeat(6, 1fr); } }
+  @container (max-width: 640px) { .kpis { grid-template-columns: repeat(2, 1fr); } .kpis.k3 { grid-template-columns: repeat(3, 1fr); } }
+  @container (max-width: 460px) { .kpis.k6, .kpis.k3 { grid-template-columns: repeat(2, 1fr); } .kpi .value { font-size: 24px !important; } }
+  .kpis .kpi { border: 0; border-radius: 0; margin: 0; }
+  .kpi { padding: 18px 22px; }
+  .kpi .label { font-size: 13px; color: var(--sub); font-weight: 500; }
+  .kpi .value { font-size: 30px; font-weight: 700; letter-spacing: -0.8px; margin-top: 4px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .kpi .note { font-size: 12px; color: var(--faint); margin-top: 4px; }
+  .kpis.hero .kpi .value { font-size: 34px; }
   table { width: 100%; border-collapse: collapse; }
-  th, td { text-align: right; padding: 9px 8px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 14px 10px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  tbody tr { transition: background .12s; }
+  tbody tr:hover td { background: #FBFAF8; }
+  tbody tr:last-child td { border-bottom: 0; }
   th:first-child, td:first-child { text-align: left; }
-  th { font-size: 12px; color: var(--sub); font-weight: 600; }
+  th { font-size: 11px; color: var(--faint); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; padding-top: 10px; padding-bottom: 10px; }
   .uid { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
-  .chart { display: flex; align-items: flex-end; gap: 2px; height: 180px; margin-top: 14px; overflow: hidden; }
+  .chart { display: flex; align-items: flex-end; gap: 2px; height: 180px; margin-top: 16px; overflow: hidden; }
   /* min-width 必須是 0：給固定最小寬的話 90 根 ×（寬＋間距）會超過半欄面板，
      flex 不會再縮，整排長條溢出到隔壁面板底下，只剩最右邊幾根露在畫面外 */
   .day { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; min-width: 0; }
   .chart.dense { gap: 1px; }
-  .seg { border-radius: 2px 2px 0 0; min-height: 1px; }
-  .seg:last-child { border-radius: 2px; }
+  .seg { border-radius: 3px 3px 0 0; min-height: 1px; }
+  .seg:last-child { border-radius: 3px; }
+  .axis { display: flex; justify-content: space-between; margin-top: 8px; }
   .legend { display: flex; gap: 14px; margin-top: 12px; font-size: 13px; color: var(--sub); }
   .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-right: 6px; }
-  .hide { display: none; }
-  .err { color: #A8394A; }
-  h2 { font-size: 18px; font-weight: 800; letter-spacing: -0.3px; margin: 36px 0 8px; scroll-margin-top: 16px; }
-  .toc a { color: var(--ink); text-decoration: none; border: 1px solid var(--line); border-radius: 999px;
-    padding: 5px 13px; font-size: 14px; background: var(--panel); }
-  .toc #statsAt { margin-left: auto; }
-  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 12px; }
-  .bars { margin-top: 10px; display: grid; gap: 6px; }
-  .bar { display: grid; grid-template-columns: minmax(80px, 38%) 1fr 64px; align-items: center; gap: 8px; font-size: 13px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+  .bars { margin-top: 14px; display: grid; gap: 9px; }
+  .bar { display: grid; grid-template-columns: minmax(80px, 38%) 1fr 64px; align-items: center; gap: 10px; font-size: 13px; }
   .bar .k { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sub); }
-  .bar .track { height: 10px; background: #F1ECE6; border-radius: 999px; overflow: hidden; }
+  .bar .track { height: 8px; background: var(--soft); border-radius: 999px; overflow: hidden; }
   .bar .fill { height: 100%; background: var(--ai); border-radius: 999px; }
   .bar .v { text-align: right; font-variant-numeric: tabular-nums; }
   .scroll { overflow-x: auto; }
   .scroll table { min-width: 640px; }
+  /* 表格本來就能橫捲，欄位不必折行；最後一欄通常是訊息或內容，讓它折 */
+  .scroll th, .scroll td:not(:last-child) { white-space: nowrap; }
   .link { cursor: pointer; text-decoration: underline dotted; }
-  .search { font: inherit; border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; background: var(--panel); min-width: 0; }
+  .search { font: inherit; font-size: 14px; border: 1px solid transparent; border-radius: 12px; padding: 8px 14px;
+    background: var(--soft); color: var(--ink); min-width: 0; outline: none; }
+  .search:focus { background: #fff; border-color: var(--line); box-shadow: 0 0 0 3px var(--brand-soft); }
+  select.search { padding: 8px 12px; }
   /* 清單是全員，上千列時整頁會被它佔滿：限高、表頭跟著捲 */
-  .tall { max-height: 560px; overflow: auto; }
+  .tall { max-height: 620px; overflow: auto; margin-top: 12px; }
   .tall thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
   /* 每日矩陣：第一欄（使用者）固定在左邊，橫向捲動時才知道是誰 */
-  .matrix td, .matrix th { padding: 6px 6px; font-size: 12px; text-align: center; white-space: nowrap; }
+  .matrix td, .matrix th { padding: 7px 6px; font-size: 12px; text-align: center; white-space: nowrap; }
   .matrix th:first-child, .matrix td:first-child { position: sticky; left: 0; background: var(--panel); text-align: left; z-index: 2; }
   .matrix td.cell { min-width: 34px; }
+
+  /* 總覽的「要處理的事」：沒事的那幾列淡掉，有事的才用色，一眼就分得出來 */
+  .alerts { display: grid; gap: 2px; margin-top: 8px; }
+  .alert { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; cursor: pointer; text-decoration: none; color: var(--ink); }
+  .alert:hover { background: var(--soft); }
+  .alert .n { min-width: 34px; height: 26px; padding: 0 8px; border-radius: 8px; display: grid; place-items: center;
+    font-weight: 700; font-size: 13px; border: 1px solid var(--line); color: var(--faint); font-variant-numeric: tabular-nums; }
+  .alert.on .n { background: var(--brand-soft); border-color: transparent; color: var(--brand); }
+  .alert .t { flex: 1; font-size: 14px; }
+  .alert:not(.on) .t { color: var(--faint); }
+  .alert .go { color: var(--faint); }
+  .signin { max-width: 400px; margin: 14vh auto 0; text-align: center; padding: 40px 28px 32px; }
+  .signin .logo { width: 88px; height: 88px; border-radius: 26px; margin: 0 auto 16px; }
+  .signin h1 { font-size: 20px; font-weight: 800; letter-spacing: -0.3px; margin: 0 0 6px; }
+  .signin #auth2 { margin-top: 20px; padding: 10px 22px; }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <div class="row between">
-    <h1>營運後台</h1>
-    <div class="row">
-      <span id="who" class="faint"></span>
-      <button id="auth">登入</button>
-    </div>
+<header class="top">
+  <div class="top-in">
+    <h1 class="brand"><span class="logo"><img src="/admin/logo.png" alt=""></span>營運後台</h1>
+    <span class="crumb">皓學日語 / <b id="crumbPage">總覽</b></span>
+    <span class="grow"></span>
+    <span class="faint" id="statsAt"></span>
+    <button id="reloadStats" type="button" class="hide">重新整理</button>
+    <span class="who"><span id="who" class="faint"></span></span>
+    <button id="auth">登入</button>
   </div>
+</header>
 
-  <p id="msg" class="muted">請用有管理權限的 Google 帳號登入。</p>
-
-  <div id="app" class="hide">
-    <nav class="row toc" style="margin-top:16px">
-      <a href="#sUsers">使用者</a><a href="#sTrend">趨勢與留存</a><a href="#sLearn">學習</a><a href="#sTap">功能使用</a><a href="#sLesson">課程漏斗</a><a href="#sRemind">提醒</a><a href="#sPaid">付費</a>
-      <a href="#sCost">成本</a><a href="#sLogs">紀錄</a><a href="#sReports">檢舉</a>
-      <span class="faint" id="statsAt"></span>
-      <button id="reloadStats" type="button">重新整理</button>
-    </nav>
-
-    <h2 id="sUsers">使用者</h2>
-    <p class="faint" style="margin:0">
-      「帳號」是打開過 App 的人（每人至少一個匿名帳號），不是下載數——下載數在
-      App Store Connect →「分析」。刪掉重裝的訪客會多算一個。
-    </p>
-    <div class="kpis">
-      <div class="panel kpi"><div class="label">總帳號</div><div class="value" id="uTotal">—</div><div class="note" id="uTotalNote"></div></div>
-      <div class="panel kpi"><div class="label">今天新增</div><div class="value" id="uToday">—</div><div class="note" id="uTodayNote"></div></div>
-      <div class="panel kpi"><div class="label">24 小時活躍</div><div class="value" id="uDau">—</div><div class="note" id="uDauNote"></div></div>
-      <div class="panel kpi"><div class="label">7 天活躍</div><div class="value" id="uWau">—</div><div class="note" id="uWauNote"></div></div>
-      <div class="panel kpi"><div class="label">30 天活躍</div><div class="value" id="uMau">—</div><div class="note" id="uMauNote"></div></div>
-      <div class="panel kpi"><div class="label">已綁定帳號</div><div class="value" id="uLinked">—</div><div class="note" id="uLinkedNote"></div></div>
-    </div>
-
-    <div class="panel">
-      <div class="row between">
-        <strong>每日新增帳號（最近 90 天）</strong>
-        <span class="faint" id="signupMax"></span>
-      </div>
-      <div class="chart" id="signupChart"></div>
-      <div class="row between" style="margin-top:6px"><span class="faint" id="signupFrom"></span><span class="faint">今天</span></div>
-      <div class="legend">
-        <span><i class="dot" style="background:var(--ai)"></i>已綁定</span>
-        <span><i class="dot" style="background:var(--tts)"></i>訪客</span>
-      </div>
-    </div>
-
-    <div class="grid2">
-      <div class="panel">
-        <strong>還會回來嗎</strong>
-        <div id="retention" class="bars"></div>
-        <p class="faint" style="margin:10px 0 0">註冊滿 N 天的人裡，最後一次打開 App 距離註冊超過 N 天的比例。
-          Auth 只記得「最後一次」，所以是近似值，標準留存曲線看 GA4。</p>
-      </div>
-      <div class="panel">
-        <strong>登入方式</strong>
-        <div id="providers" class="bars"></div>
-      </div>
-    </div>
-
-    <h2 id="sTrend">趨勢與留存</h2>
-    <div class="row between">
-      <p class="faint" style="margin:0" id="trendNote">每天台北時間 23:50 自動存一份當天的快照。</p>
-      <button type="button" id="snapNow">立刻存今天的快照</button>
-    </div>
-
-    <div class="grid2">
-      <div class="panel">
-        <div class="row between"><strong>每日活躍（DAU）</strong><span class="faint" id="tDauMax"></span></div>
-        <div class="chart" id="tDau"></div>
-        <div class="row between" style="margin-top:6px"><span class="faint" data-tfrom></span><span class="faint">今天</span></div>
-      </div>
-      <div class="panel">
-        <div class="row between"><strong>每日新增</strong><span class="faint" id="tNewMax"></span></div>
-        <div class="chart" id="tNew"></div>
-        <div class="row between" style="margin-top:6px"><span class="faint" data-tfrom></span><span class="faint">今天</span></div>
-      </div>
-      <div class="panel">
-        <div class="row between"><strong>每日完成課程＋讀物</strong><span class="faint" id="tLessonMax"></span></div>
-        <div class="chart" id="tLesson"></div>
-        <div class="row between" style="margin-top:6px"><span class="faint" data-tfrom></span><span class="faint">今天</span></div>
-      </div>
-      <div class="panel">
-        <div class="row between"><strong>黏著度（DAU ÷ MAU）</strong><span class="faint" id="tStickyNow"></span></div>
-        <div class="chart" id="tSticky"></div>
-        <div class="row between" style="margin-top:6px"><span class="faint" data-tfrom></span><span class="faint">今天</span></div>
-      </div>
-    </div>
-
-    <div class="panel" style="margin-top:12px">
-      <strong>新手漏斗（最近 30 天註冊的人）</strong>
-      <div id="funnel" class="bars"></div>
-      <p class="faint" style="margin:10px 0 0">「完成引導」和「上第一堂」只看註冊當天；
-        「第 N 天回來」是剛好在第 N 天打開，只計入已經滿 N 天的那幾批。</p>
-    </div>
-
-    <div class="panel" style="margin-top:12px">
-      <div class="row between"><strong>每批新用戶的留存</strong><span class="faint">一列是同一天註冊的人</span></div>
-      <div class="scroll">
-        <table>
-          <thead><tr><th>註冊日</th><th>人數</th><th>完成引導</th><th>上第一堂</th>
-            <th>第 1 天</th><th>第 3 天</th><th>第 7 天</th><th>第 14 天</th><th>第 30 天</th></tr></thead>
-          <tbody id="cohorts"></tbody>
-        </table>
-      </div>
-    </div>
-
-    <h2 id="sLearn">學習</h2>
-    <div class="kpis">
-      <div class="panel kpi"><div class="label">今天有學習</div><div class="value" id="lToday">—</div><div class="note" id="lTodayNote"></div></div>
-      <div class="panel kpi"><div class="label">7 天內有學習</div><div class="value" id="l7">—</div><div class="note" id="l7Note"></div></div>
-      <div class="panel kpi"><div class="label">連續 3 天以上</div><div class="value" id="lStreak">—</div><div class="note" id="lStreakNote"></div></div>
-      <div class="panel kpi"><div class="label">完成課程（全站）</div><div class="value" id="lLessons">—</div><div class="note" id="lLessonsNote"></div></div>
-      <div class="panel kpi"><div class="label">讀完的讀物</div><div class="value" id="lReadings">—</div><div class="note" id="lReadingsNote"></div></div>
-      <div class="panel kpi"><div class="label">單字本總字數</div><div class="value" id="lWords">—</div><div class="note" id="lWordsNote"></div></div>
-      <div class="panel kpi"><div class="label">AI 會話（累計）</div><div class="value" id="lChats">—</div><div class="note" id="lChatsNote"></div></div>
-      <div class="panel kpi"><div class="label">今天用 AI 的人</div><div class="value" id="lAi">—</div><div class="note" id="lAiNote"></div></div>
-    </div>
-
-    <div class="grid2">
-      <div class="panel"><strong>學習目標</strong><div id="goals" class="bars"></div></div>
-      <div class="panel"><strong>選的程度</strong><div id="levels" class="bars"></div></div>
-      <div class="panel"><strong>XP 分布</strong><div id="xpDist" class="bars"></div></div>
-      <div class="panel"><strong>完成課程數分布</strong><div id="lessonDist" class="bars"></div></div>
-      <div class="panel"><strong>最多人完成的課</strong><div id="topLessons" class="bars"></div></div>
-      <div class="panel"><strong>最多人讀完的讀物</strong><div id="topReadings" class="bars"></div></div>
-    </div>
-
-    <div class="panel" style="margin-top:16px">
-      <div class="row between">
-        <strong>使用者清單 <span class="faint" id="ulCount"></span></strong>
-        <span class="row">
-          <input id="ulSearch" class="search" placeholder="搜尋 uid 或暱稱" autocomplete="off">
-          <button type="button" data-ulist="xp" aria-pressed="true">XP 最高</button>
-          <button type="button" data-ulist="created" aria-pressed="false">最新註冊</button>
-          <button type="button" data-ulist="last" aria-pressed="false">最近活躍</button>
-          <button type="button" data-ulist="ai" aria-pressed="false">AI 用最多</button>
-        </span>
-      </div>
-      <div class="scroll tall">
-        <table>
-          <thead><tr><th>使用者</th><th>暱稱</th><th>帳號</th><th>XP</th><th>課程</th><th>單字</th><th>連續</th>
-            <th title="今天扣了幾次 AI 額度（含分析）">今天 AI</th><th id="ulAiHead" title="成本區選的期間內，各種 AI 呼叫的總次數">期間 AI</th>
-            <th>提醒</th><th>註冊</th><th>最後活躍</th></tr></thead>
-          <tbody id="userList"></tbody>
-        </table>
-      </div>
-      <p class="faint" style="margin:10px 0 0">點 uid 會帶進下方的查詢框，一次看他的訂閱、Apple 通知和錯誤紀錄。</p>
-    </div>
-
-    <h2 id="sTap">功能使用與按鈕點擊</h2>
-    <div class="row between">
-      <p class="faint" style="margin:0" id="tapNote">每個功能有幾個人用、每一顆按鈕被點了幾下，逐日加總。不含內部帳號。</p>
-      <div class="row">
-        <button type="button" data-tapdays="1" aria-pressed="false">今天</button>
-        <button type="button" data-tapdays="7" aria-pressed="true">7 天</button>
-        <button type="button" data-tapdays="30" aria-pressed="false">30 天</button>
-        <button type="button" data-tapdays="90" aria-pressed="false">90 天</button>
-      </div>
-    </div>
-    <div class="panel" style="margin-top:12px">
-      <div class="row between"><strong>功能使用</strong><span class="faint" id="featNote"></span></div>
-      <table style="margin-top:8px">
-        <thead><tr><th>功能</th><th title="每人每天算一次：同一個人用了三天算 3">人・天</th><th>開 App 的人裡</th><th title="從別的功能切進來算一次，功能內換頁不算">進入</th><th>按鈕點擊</th><th style="width:30%">各畫面打開次數</th></tr></thead>
-        <tbody id="featRows"></tbody>
-      </table>
-      <p class="faint" style="margin:10px 0 0">「人・天」是每人每天算一次，看的是幾個人在用，不會被同一個人反覆點開灌高；
-      「開 App 的人裡」用首頁的人・天當分母（每次開 App 都會落在首頁）。畫面歸哪個功能由 App 決定（<code>analytics.ts</code> 的 <code>FEATURE_OF</code>），
-      人數從 2026-12-03 那版開始才有，在那之前只有按鈕點擊。</p>
-    </div>
-    <div class="kpis">
-      <div class="panel kpi"><div class="label">總點擊</div><div class="value" id="tapTotal">—</div><div class="note" id="tapTotalNote"></div></div>
-      <div class="panel kpi"><div class="label">被點過的按鈕</div><div class="value" id="tapKinds">—</div><div class="note">畫面 × 按鈕的組合數</div></div>
-      <div class="panel kpi"><div class="label">最常點</div><div class="value" id="tapTop" style="font-size:20px">—</div><div class="note" id="tapTopNote"></div></div>
-    </div>
-    <div class="grid2">
-      <div class="panel">
-        <div class="row between"><strong>每日點擊</strong><span class="faint" id="tapDailyMax"></span></div>
-        <div class="chart" id="tapDaily"></div>
-        <div class="row between" style="margin-top:6px"><span class="faint" id="tapFrom"></span><span class="faint">今天</span></div>
-      </div>
-      <div class="panel"><strong>依畫面</strong><div id="tapScreens" class="bars"></div></div>
-    </div>
-    <div class="panel" style="margin-top:12px">
-      <div class="row between">
-        <strong>每一顆按鈕</strong>
-        <select id="tapFilter" style="font:inherit;border:1px solid var(--line);border-radius:999px;padding:6px 12px;background:var(--panel)"></select>
-      </div>
-      <table style="margin-top:8px">
-        <thead><tr><th>按鈕</th><th>畫面</th><th>次數</th><th style="width:38%">佔比</th></tr></thead>
-        <tbody id="tapRows"></tbody>
-      </table>
-      <p class="faint" style="margin:10px 0 0">按鈕名稱是程式自動抓的（按鈕上的字或無障礙標籤）。出現「（未命名）」或很怪的名稱，代表那顆按鈕要在程式裡補 <code>tapId</code>。
-      從 2026-11-24 那版開始記錄，在那之前沒有資料。</p>
-    </div>
-
-    <h2 id="sLesson">課程漏斗</h2>
-    <div class="row between">
-      <p class="faint" style="margin:0" id="lsNote">每一堂課走到第幾步的人數。相鄰兩步的差就是在那一步離開的人——直接滑掉 App 的也算得到。不含內部帳號。</p>
-      <div class="row">
-        <label class="faint" style="display:flex;align-items:center;gap:6px;margin-right:8px"><input type="checkbox" id="lsFirst" checked>只看第一堂課</label>
-        <button type="button" data-lsdays="7" aria-pressed="false">7 天</button>
-        <button type="button" data-lsdays="30" aria-pressed="true">30 天</button>
-        <button type="button" data-lsdays="90" aria-pressed="false">90 天</button>
-      </div>
-    </div>
-    <div class="kpis">
-      <div class="panel kpi"><div class="label">開始上課</div><div class="value" id="lsStart">—</div><div class="note" id="lsStartNote"></div></div>
-      <div class="panel kpi"><div class="label">上完</div><div class="value" id="lsDone">—</div><div class="note" id="lsDoneNote"></div></div>
-      <div class="panel kpi"><div class="label">流失最多的一步</div><div class="value" id="lsWorst" style="font-size:20px">—</div><div class="note" id="lsWorstNote"></div></div>
-    </div>
-    <div class="panel" style="margin-top:12px">
-      <strong>每一堂課的逐步人數</strong>
-      <div id="lsLessons" style="margin-top:8px"></div>
-      <p class="faint" style="margin:10px 0 0">「答錯」是那一步第一次就答錯的人數。從中途接著上的人不會出現在前面幾步，所以偶爾後一步會比前一步多。
-      從 2026-11-27 那版開始記錄。同一堂課初級和進階是不同內容，分開列；標「舊資料」的是 12/05 以前兩階混在一起的紀錄，看不準。</p>
-    </div>
-    <div class="panel" style="margin-top:12px">
-      <strong>課後回饋「這堂課怎麼樣？」</strong>
-      <table style="margin-top:8px">
-        <thead><tr><th>課程</th><th>太簡單</th><th>剛剛好</th><th>有點難</th><th>看不懂</th><th>共</th></tr></thead>
-        <tbody id="lsFeedback"></tbody>
-      </table>
-    </div>
-
-    <h2 id="sRemind">每日提醒</h2>
-    <p class="faint" style="margin:0">
-      提醒是手機本機排程的，後端不發也不知道有沒有發——這裡的數字都是手機打開 App 時回報的。
-      「讀回送達」是下次打開 App 時還留在通知中心的那幾則，<strong>先滑掉才開 App 的人讀不到</strong>，所以只會偏低；
-      「點開」是點通知進 App，最確定看到了。今晚的提醒要等他們下次打開 App 才會進來。
-      回報從 App 更新到這一版之後才開始累積。
-    </p>
-    <div class="kpis">
-      <div class="panel kpi"><div class="label">有通知權限</div><div class="value" id="rGranted">—</div><div class="note" id="rGrantedNote"></div></div>
-      <div class="panel kpi"><div class="label">今天有排提醒</div><div class="value" id="rToday">—</div><div class="note" id="rTodayNote"></div></div>
-      <div class="panel kpi"><div class="label">今天練過、不吵他</div><div class="value" id="rSkip">—</div><div class="note">當天練過就取消那一則</div></div>
-      <div class="panel kpi"><div class="label">今天讀回送達／點開</div><div class="value" id="rDelivered">—</div><div class="note" id="rDeliveredNote"></div></div>
-    </div>
-    <div class="grid2">
-      <div class="panel"><strong>權限狀態</strong><div id="rPerm" class="bars"></div></div>
-      <div class="panel">
-        <strong>最近 14 天</strong>
-        <table style="margin-top:8px">
-          <thead><tr><th>日期</th><th>讀回送達</th><th>點開</th><th>點開率</th></tr></thead>
-          <tbody id="rDays"></tbody>
-        </table>
-      </div>
-    </div>
-
-    <h2 id="sPaid">付費</h2>
-    <div class="kpis">
-      <div class="panel kpi"><div class="label">付費訂戶（正式）</div><div class="value" id="pPaid">—</div><div class="note" id="pPaidNote"></div></div>
-      <div class="panel kpi"><div class="label">付費轉換率</div><div class="value" id="pConv">—</div><div class="note">付費訂戶 ÷ 已綁定帳號</div></div>
-      <div class="panel kpi"><div class="label">已關自動續訂</div><div class="value" id="pChurn">—</div><div class="note">這一期結束就會掉</div></div>
-      <div class="panel kpi"><div class="label">90 天扣款</div><div class="value" id="pRev">—</div><div class="note" id="pRevNote"></div></div>
-    </div>
-
-    <h2 id="sCost">成本</h2>
-    <div class="row">
-      <button data-days="7" aria-pressed="false">最近 7 天</button>
-      <button data-days="30" aria-pressed="true">最近 30 天</button>
-      <button data-days="90" aria-pressed="false">最近 90 天</button>
-    </div>
-
-    <div class="kpis">
-      <div class="panel kpi"><div class="label">總成本</div><div class="value" id="kTotal">—</div><div class="note" id="kTotalNote"></div></div>
-      <div class="panel kpi"><div class="label">AI 文字</div><div class="value" id="kAi">—</div><div class="note" id="kAiNote"></div></div>
-      <div class="panel kpi"><div class="label">語音</div><div class="value" id="kTts">—</div><div class="note" id="kTtsNote"></div></div>
-      <div class="panel kpi"><div class="label">有用量的人</div><div class="value" id="kUsers">—</div><div class="note" id="kUsersNote"></div></div>
-    </div>
-
-    <div class="panel">
-      <div class="row between">
-        <strong>每日成本</strong>
-        <span class="faint" id="chartMax"></span>
-      </div>
-      <div class="chart" id="chart"></div>
-      <div class="legend">
-        <span><i class="dot" style="background:var(--ai)"></i>AI 文字</span>
-        <span><i class="dot" style="background:var(--tts)"></i>語音</span>
-      </div>
-    </div>
-
-    <div class="panel" style="margin-top:16px">
-      <div class="row between">
-        <strong>每人花費</strong>
-        <span class="faint" id="userCount"></span>
-      </div>
-      <table>
-        <thead><tr>
-          <th>使用者</th><th>會話</th><th>分析</th><th>課程</th><th>例句</th><th>小考</th>
-          <th>輸入 tok</th><th>輸出 tok</th><th>語音字元</th><th>成本</th>
-        </tr></thead>
-        <tbody id="users"></tbody>
-      </table>
-      <p class="faint" style="margin-top:14px">
-        成本以目前的單價換算（Haiku 5.5 $0.10／$0.50、Sonnet 5.5 $2／$10 per MTok；
-        Chirp3-HD US$30、Neural2 US$16 per 1M 字元；匯率 1 USD = 32 TWD）。
-        資料庫只存用量不存金額，單價改了把 PRICES 改掉就會整段重算。
-        不含 Cloud Functions 常駐實例的固定成本（約 NT$300〜600／月）。
-      </p>
-    </div>
-
-    <div class="panel" style="margin-top:16px">
-      <div class="row between">
-        <strong>每人每日 AI 用量</strong>
-        <span class="row">
-          <span class="faint" id="dailyCount"></span>
-          <input id="dailySearch" class="search" placeholder="搜尋 uid" autocomplete="off">
-          <button type="button" data-dmetric="calls" aria-pressed="true">次數</button>
-          <button type="button" data-dmetric="cost" aria-pressed="false">成本</button>
-        </span>
-      </div>
-      <div class="scroll tall" style="margin-top:10px">
-        <table class="matrix">
-          <thead id="dailyHead"></thead>
-          <tbody id="dailyRows"></tbody>
-        </table>
-      </div>
-      <p class="faint" style="margin:10px 0 0">
-        一格是一個人一天，次數 = 會話＋分析＋課程＋例句＋小考（會話的第二段提示也算一次呼叫）。
-        游標停在格子上看明細。期間跟著上面的 7／30／90 天，只列這段期間有用過 AI 的人。
-      </p>
-    </div>
-
-    <h2 id="sLogs">紀錄</h2>
-    <form id="search" class="row">
-      <input id="q" class="uid" placeholder="uid、transactionId 或 originalTransactionId" autocomplete="off"
-        style="flex:1;min-width:240px;font-size:14px;border:1px solid var(--line);border-radius:999px;padding:8px 15px;background:var(--panel);color:var(--ink)">
-      <button type="submit">查詢</button>
-      <button type="button" id="clearQ">清除</button>
-    </form>
-    <p class="faint" id="qNote" style="margin:8px 0 0">下面三塊預設列最新 50 筆。客訴或退款要查單一個人時，貼 uid 或交易編號。</p>
-
-    <div class="panel" style="margin-top:16px">
-      <div class="row between">
-        <strong>訂閱事件</strong>
-        <span class="faint" data-scope>最近 50 筆・只增不改</span>
-      </div>
-      <table>
-        <thead><tr><th>時間</th><th>使用者</th><th>事件</th><th>方案</th><th>到期</th><th>來源</th><th>交易</th></tr></thead>
-        <tbody id="subEvents"></tbody>
-      </table>
-    </div>
-
-    <div class="panel" style="margin-top:16px">
-      <div class="row between">
-        <strong>Apple 通知</strong>
-        <span class="faint" data-scope>最近 50 筆・Apple 告訴我們的原始紀錄</span>
-      </div>
-      <table>
-        <thead><tr><th>收到時間</th><th>使用者</th><th>類型</th><th>商品</th><th>金額</th><th>狀態</th><th>交易</th></tr></thead>
-        <tbody id="storeNotes"></tbody>
-      </table>
-    </div>
-
-    <div class="panel" style="margin-top:16px">
-      <div class="row between">
-        <strong>App 錯誤與購買失敗</strong>
-        <span class="faint" data-scope>最近 50 筆・點訊息看完整紀錄</span>
-      </div>
-      <table>
-        <thead><tr><th>時間</th><th>使用者</th><th>類型</th><th>版本</th><th>訊息</th></tr></thead>
-        <tbody id="clientLogs"></tbody>
-      </table>
-    </div>
-
-    <h2 id="sReports">內容檢舉</h2>
-    <div class="panel">
-      <div class="row between">
-        <strong>使用者回報的 AI 內容</strong>
-        <span class="faint" id="reportCount"></span>
-      </div>
-      <div class="scroll">
-        <table>
-          <thead><tr><th>時間</th><th>使用者</th><th>情境</th><th>原因</th><th>內容</th></tr></thead>
-          <tbody id="contentReports"></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-
-  <p id="error" class="err"></p>
+<div class="panel signin" id="gate">
+  <div class="logo"><img src="/admin/logo.png" alt="皓學"></div>
+  <h1>皓學營運後台</h1>
+  <p id="msg" class="muted" style="margin:0">請用有管理權限的 Google 帳號登入。</p>
+  <button id="auth2" type="button" class="primary">用 Google 登入</button>
 </div>
+
+<div id="app" class="shell hide">
+  <nav class="side" aria-label="後台分頁">
+    <div class="ws"><span class="logo"><img src="/admin/logo.png" alt=""></span><div><div class="name">皓學日語</div><div class="sub">營運後台</div></div></div>
+    <div class="grp">總覽</div>
+    <a href="#overview"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>總覽</a>
+    <div class="grp">使用者</div>
+    <a href="#users"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.8c1.7.8 2.7 2.5 3 5.2"/></svg>使用者</a>
+    <a href="#growth"><svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>成長與留存</a>
+    <a href="#reminders"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>每日提醒</a>
+    <div class="grp">產品</div>
+    <a href="#learning"><svg viewBox="0 0 24 24"><path d="M3 5.5C5.5 4 8.5 4 12 6c3.5-2 6.5-2 9-.5V19c-2.5-1.5-5.5-1.5-9 .5-3.5-2-6.5-2-9-.5z"/><path d="M12 6v13.5"/></svg>學習</a>
+    <a href="#lessons"><svg viewBox="0 0 24 24"><path d="M3 4h18l-7 8.5V19l-4 2v-8.5z"/></svg>課程漏斗</a>
+    <a href="#features"><svg viewBox="0 0 24 24"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11m0-2.5a1.5 1.5 0 0 1 3 0V11m0-1a1.5 1.5 0 0 1 3 0v4.5a6.5 6.5 0 0 1-6.5 6.5h-.5a6 6 0 0 1-4.8-2.4L4 15.2a1.5 1.5 0 0 1 2.3-1.9L9 16"/></svg>功能使用</a>
+    <div class="grp">營運</div>
+    <a href="#money"><svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="13" rx="3"/><path d="M2.5 10.5h19M6.5 15h3"/></svg>營收與成本</a>
+    <a href="#logs"><svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></svg>紀錄與檢舉<span class="badge hide" id="navAlert"></span></a>
+    <div class="foot">只開給管理員・資料每次打開即時算</div>
+  </nav>
+
+  <main>
+    <!-- ======================= 總覽 ======================= -->
+    <section class="page" data-page="overview">
+      <div class="ph"><div><h2>總覽</h2><p class="lede">每天打開先看這一頁；細節點左邊的分頁。</p></div></div>
+      <div class="kpis k6 hero">
+        <div class="panel kpi"><div class="label">24 小時活躍</div><div class="value" id="oDau">—</div><div class="note" id="oDauNote"></div></div>
+        <div class="panel kpi"><div class="label">7 天活躍</div><div class="value" id="oWau">—</div><div class="note" id="oWauNote"></div></div>
+        <div class="panel kpi"><div class="label">今天新增</div><div class="value" id="oNew">—</div><div class="note" id="oNewNote"></div></div>
+        <div class="panel kpi"><div class="label">今天有學習</div><div class="value" id="oStudy">—</div><div class="note" id="oStudyNote"></div></div>
+        <div class="panel kpi"><div class="label">付費訂戶</div><div class="value" id="oPaid">—</div><div class="note" id="oPaidNote"></div></div>
+        <div class="panel kpi"><div class="label">AI＋語音成本</div><div class="value" id="oCost">—</div><div class="note" id="oCostNote"></div></div>
+      </div>
+      <div class="grid2">
+        <div class="panel">
+          <div class="ptitle"><h3>每日活躍（DAU）</h3><span class="faint" id="oDauMax"></span></div>
+          <div class="chart" id="oDauChart"></div>
+          <div class="axis"><span class="faint" data-tfrom></span><span class="faint">今天</span></div>
+        </div>
+        <div class="panel">
+          <div class="ptitle"><h3>要處理的事</h3><span class="faint">點一列直接過去</span></div>
+          <div class="alerts" id="oAlerts"><span class="faint">載入中…</span></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="ptitle"><h3>新手漏斗</h3><a href="#growth" class="faint">看每一批 →</a></div>
+        <div id="oFunnel" class="bars"></div>
+      </div>
+    </section>
+
+    <!-- ======================= 使用者 ======================= -->
+    <section class="page" data-page="users">
+      <div class="ph"><div><h2>使用者</h2><p class="lede">帳號數、活躍、每一個人的狀況。</p></div></div>
+      <div class="tabs" role="tablist" data-tabs="u">
+        <button type="button" role="tab" data-tab="sum" aria-selected="true">概況</button>
+        <button type="button" role="tab" data-tab="list" aria-selected="false">使用者清單<span class="n" id="ulTabN"></span></button>
+      </div>
+
+      <div data-group="u" data-pane="sum">
+        <div class="kpis k6">
+          <div class="panel kpi"><div class="label">總帳號</div><div class="value" id="uTotal">—</div><div class="note" id="uTotalNote"></div></div>
+          <div class="panel kpi"><div class="label">今天新增</div><div class="value" id="uToday">—</div><div class="note" id="uTodayNote"></div></div>
+          <div class="panel kpi"><div class="label">24 小時活躍</div><div class="value" id="uDau">—</div><div class="note" id="uDauNote"></div></div>
+          <div class="panel kpi"><div class="label">7 天活躍</div><div class="value" id="uWau">—</div><div class="note" id="uWauNote"></div></div>
+          <div class="panel kpi"><div class="label">30 天活躍</div><div class="value" id="uMau">—</div><div class="note" id="uMauNote"></div></div>
+          <div class="panel kpi"><div class="label">已綁定帳號</div><div class="value" id="uLinked">—</div><div class="note" id="uLinkedNote"></div></div>
+        </div>
+        <div class="panel">
+          <div class="ptitle"><h3>每日新增帳號（最近 90 天）</h3><span class="faint" id="signupMax"></span></div>
+          <div class="chart" id="signupChart"></div>
+          <div class="axis"><span class="faint" id="signupFrom"></span><span class="faint">今天</span></div>
+          <div class="legend">
+            <span><i class="dot" style="background:var(--ai)"></i>已綁定</span>
+            <span><i class="dot" style="background:var(--tts)"></i>訪客</span>
+          </div>
+        </div>
+        <div class="grid2" style="margin-top:14px">
+          <div class="panel">
+            <h3>還會回來嗎</h3>
+            <div id="retention" class="bars"></div>
+            <details class="help"><summary>怎麼算的</summary><p>註冊滿 N 天的人裡，最後一次打開 App 距離註冊超過 N 天的比例。
+              Auth 只記得「最後一次」，所以是近似值，準的留存看「成長與留存」或 GA4。</p></details>
+          </div>
+          <div class="panel"><h3>登入方式</h3><div id="providers" class="bars"></div></div>
+        </div>
+        <details class="help"><summary>「帳號」不是下載數</summary><p>「帳號」是打開過 App 的人（每人至少一個匿名帳號），
+          下載數在 App Store Connect →「分析」。刪掉重裝的訪客會多算一個。</p></details>
+      </div>
+
+      <div data-group="u" data-pane="list" class="hide">
+        <div class="panel">
+          <div class="ptitle">
+            <input id="ulSearch" class="search" placeholder="搜尋 uid 或暱稱" autocomplete="off" style="flex:1;max-width:280px">
+            <span class="row">
+              <span class="faint" id="ulCount"></span>
+              <span class="pills">
+                <button type="button" data-ulist="xp" aria-pressed="true">XP 最高</button>
+                <button type="button" data-ulist="created" aria-pressed="false">最新註冊</button>
+                <button type="button" data-ulist="last" aria-pressed="false">最近活躍</button>
+                <button type="button" data-ulist="ai" aria-pressed="false">AI 用最多</button>
+              </span>
+            </span>
+          </div>
+          <div class="scroll tall">
+            <table>
+              <thead><tr><th>使用者</th><th>暱稱</th><th>帳號</th><th>XP</th><th>課程</th><th>單字</th><th>連續</th>
+                <th title="今天扣了幾次 AI 額度（含分析）">今天 AI</th><th id="ulAiHead" title="「營收與成本」選的期間內，各種 AI 呼叫的總次數">期間 AI</th>
+                <th>提醒</th><th>註冊</th><th>最後活躍</th></tr></thead>
+              <tbody id="userList"></tbody>
+            </table>
+          </div>
+          <details class="help"><summary>小技巧</summary><p>點 uid 會跳到「紀錄與檢舉」，一次看他的訂閱、Apple 通知和錯誤紀錄。
+            「期間 AI」的天數跟著「營收與成本」頁的 7／30／90 天。</p></details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= 成長與留存 ======================= -->
+    <section class="page" data-page="growth">
+      <div class="ph">
+        <div><h2>成長與留存</h2><p class="lede" id="trendNote">每天台北時間 23:50 自動存一份當天的快照。</p></div>
+        <button type="button" id="snapNow" class="primary">立刻存今天的快照</button>
+      </div>
+      <div class="tabs" role="tablist" data-tabs="g">
+        <button type="button" role="tab" data-tab="trend" aria-selected="true">每日趨勢</button>
+        <button type="button" role="tab" data-tab="ret" aria-selected="false">新手漏斗與留存</button>
+      </div>
+
+      <div data-group="g" data-pane="trend">
+        <div class="grid2">
+          <div class="panel">
+            <div class="ptitle"><h3>每日活躍（DAU）</h3><span class="faint" id="tDauMax"></span></div>
+            <div class="chart" id="tDau"></div>
+            <div class="axis"><span class="faint" data-tfrom></span><span class="faint">今天</span></div>
+          </div>
+          <div class="panel">
+            <div class="ptitle"><h3>每日新增</h3><span class="faint" id="tNewMax"></span></div>
+            <div class="chart" id="tNew"></div>
+            <div class="axis"><span class="faint" data-tfrom></span><span class="faint">今天</span></div>
+          </div>
+          <div class="panel">
+            <div class="ptitle"><h3>每日完成課程＋讀物</h3><span class="faint" id="tLessonMax"></span></div>
+            <div class="chart" id="tLesson"></div>
+            <div class="axis"><span class="faint" data-tfrom></span><span class="faint">今天</span></div>
+          </div>
+          <div class="panel">
+            <div class="ptitle"><h3>黏著度（DAU ÷ MAU）</h3><span class="faint" id="tStickyNow"></span></div>
+            <div class="chart" id="tSticky"></div>
+            <div class="axis"><span class="faint" data-tfrom></span><span class="faint">今天</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div data-group="g" data-pane="ret" class="hide">
+        <div class="panel">
+          <h3>新手漏斗（最近 30 天註冊的人）</h3>
+          <div id="funnel" class="bars"></div>
+          <details class="help"><summary>怎麼算的</summary><p>「完成引導」和「上第一堂」只看註冊當天；
+            「第 N 天回來」是剛好在第 N 天打開，只計入已經滿 N 天的那幾批。</p></details>
+        </div>
+        <div class="panel">
+          <div class="ptitle"><h3>每批新用戶的留存</h3><span class="faint">一列是同一天註冊的人</span></div>
+          <div class="scroll">
+            <table>
+              <thead><tr><th>註冊日</th><th>人數</th><th>完成引導</th><th>上第一堂</th>
+                <th>第 1 天</th><th>第 3 天</th><th>第 7 天</th><th>第 14 天</th><th>第 30 天</th></tr></thead>
+              <tbody id="cohorts"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= 每日提醒 ======================= -->
+    <section class="page" data-page="reminders">
+      <div class="ph"><div><h2>每日提醒</h2><p class="lede">數字都是手機打開 App 時回報的，送達只會偏低。</p></div></div>
+      <div class="kpis">
+        <div class="panel kpi"><div class="label">有通知權限</div><div class="value" id="rGranted">—</div><div class="note" id="rGrantedNote"></div></div>
+        <div class="panel kpi"><div class="label">今天有排提醒</div><div class="value" id="rToday">—</div><div class="note" id="rTodayNote"></div></div>
+        <div class="panel kpi"><div class="label">今天練過、不吵他</div><div class="value" id="rSkip">—</div><div class="note">當天練過就取消那一則</div></div>
+        <div class="panel kpi"><div class="label">今天讀回送達／點開</div><div class="value" id="rDelivered">—</div><div class="note" id="rDeliveredNote"></div></div>
+      </div>
+      <div class="grid2">
+        <div class="panel"><h3>權限狀態</h3><div id="rPerm" class="bars"></div></div>
+        <div class="panel">
+          <h3>最近 14 天</h3>
+          <table style="margin-top:8px">
+            <thead><tr><th>日期</th><th>讀回送達</th><th>點開</th><th>點開率</th></tr></thead>
+            <tbody id="rDays"></tbody>
+          </table>
+        </div>
+      </div>
+      <details class="help"><summary>為什麼送達只會偏低</summary><p>提醒是手機本機排程的，後端不發也不知道有沒有發。
+        「讀回送達」是下次打開 App 時還留在通知中心的那幾則，先滑掉才開 App 的人讀不到；
+        「點開」是點通知進 App，最確定看到了。今晚的提醒要等他們下次打開 App 才會進來。</p></details>
+    </section>
+
+    <!-- ======================= 學習 ======================= -->
+    <section class="page" data-page="learning">
+      <div class="ph"><div><h2>學習</h2><p class="lede">大家學了多少、學什麼、目標和程度。</p></div></div>
+      <div class="kpis">
+        <div class="panel kpi"><div class="label">今天有學習</div><div class="value" id="lToday">—</div><div class="note" id="lTodayNote"></div></div>
+        <div class="panel kpi"><div class="label">7 天內有學習</div><div class="value" id="l7">—</div><div class="note" id="l7Note"></div></div>
+        <div class="panel kpi"><div class="label">連續 3 天以上</div><div class="value" id="lStreak">—</div><div class="note" id="lStreakNote"></div></div>
+        <div class="panel kpi"><div class="label">今天用 AI 的人</div><div class="value" id="lAi">—</div><div class="note" id="lAiNote"></div></div>
+      </div>
+      <div class="tabs" role="tablist" data-tabs="l">
+        <button type="button" role="tab" data-tab="total" aria-selected="true">累計</button>
+        <button type="button" role="tab" data-tab="who" aria-selected="false">誰在學</button>
+        <button type="button" role="tab" data-tab="top" aria-selected="false">熱門內容</button>
+      </div>
+      <div data-group="l" data-pane="total">
+        <div class="kpis">
+          <div class="panel kpi"><div class="label">完成課程（全站）</div><div class="value" id="lLessons">—</div><div class="note" id="lLessonsNote"></div></div>
+          <div class="panel kpi"><div class="label">讀完的讀物</div><div class="value" id="lReadings">—</div><div class="note" id="lReadingsNote"></div></div>
+          <div class="panel kpi"><div class="label">單字本總字數</div><div class="value" id="lWords">—</div><div class="note" id="lWordsNote"></div></div>
+          <div class="panel kpi"><div class="label">AI 會話（累計）</div><div class="value" id="lChats">—</div><div class="note" id="lChatsNote"></div></div>
+        </div>
+        <div class="grid2">
+          <div class="panel"><h3>XP 分布</h3><div id="xpDist" class="bars"></div></div>
+          <div class="panel"><h3>完成課程數分布</h3><div id="lessonDist" class="bars"></div></div>
+        </div>
+      </div>
+      <div data-group="l" data-pane="who" class="hide">
+        <div class="grid2">
+          <div class="panel"><h3>學習目標</h3><div id="goals" class="bars"></div></div>
+          <div class="panel"><h3>選的程度</h3><div id="levels" class="bars"></div></div>
+        </div>
+      </div>
+      <div data-group="l" data-pane="top" class="hide">
+        <div class="grid2">
+          <div class="panel"><h3>最多人完成的課</h3><div id="topLessons" class="bars"></div></div>
+          <div class="panel"><h3>最多人讀完的讀物</h3><div id="topReadings" class="bars"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= 課程漏斗 ======================= -->
+    <section class="page" data-page="lessons">
+      <div class="ph">
+        <div><h2>課程漏斗</h2><p class="lede" id="lsNote">每一堂課走到第幾步的人數，相鄰兩步的差就是在那一步離開的人。</p></div>
+        <div class="row">
+          <label class="faint" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="lsFirst" checked>只看第一堂課</label>
+          <span class="pills">
+            <button type="button" data-lsdays="7" aria-pressed="false">7 天</button>
+            <button type="button" data-lsdays="30" aria-pressed="true">30 天</button>
+            <button type="button" data-lsdays="90" aria-pressed="false">90 天</button>
+          </span>
+        </div>
+      </div>
+      <div class="kpis k3">
+        <div class="panel kpi"><div class="label">開始上課</div><div class="value" id="lsStart">—</div><div class="note" id="lsStartNote"></div></div>
+        <div class="panel kpi"><div class="label">上完</div><div class="value" id="lsDone">—</div><div class="note" id="lsDoneNote"></div></div>
+        <div class="panel kpi"><div class="label">流失最多的一步</div><div class="value" id="lsWorst" style="font-size:20px">—</div><div class="note" id="lsWorstNote"></div></div>
+      </div>
+      <div class="tabs" role="tablist" data-tabs="ls">
+        <button type="button" role="tab" data-tab="steps" aria-selected="true">逐步人數</button>
+        <button type="button" role="tab" data-tab="fb" aria-selected="false">課後回饋</button>
+      </div>
+      <div data-group="ls" data-pane="steps">
+        <div class="panel">
+          <div id="lsLessons"></div>
+          <details class="help"><summary>怎麼讀這張表</summary><p>「答錯」是那一步第一次就答錯的人數。從中途接著上的人不會出現在前面幾步，所以偶爾後一步會比前一步多。
+            直接滑掉 App 的也算得到。不含內部帳號。從 2026-11-27 那版開始記錄。同一堂課初級和進階是不同內容，分開列；
+            標「舊資料」的是 12/05 以前兩階混在一起的紀錄，看不準。</p></details>
+        </div>
+      </div>
+      <div data-group="ls" data-pane="fb" class="hide">
+        <div class="panel">
+          <h3>「這堂課怎麼樣？」</h3>
+          <div class="scroll">
+            <table style="margin-top:8px">
+              <thead><tr><th>課程</th><th>太簡單</th><th>剛剛好</th><th>有點難</th><th>看不懂</th><th>共</th></tr></thead>
+              <tbody id="lsFeedback"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= 功能使用 ======================= -->
+    <section class="page" data-page="features">
+      <div class="ph">
+        <div><h2>功能使用</h2><p class="lede" id="tapNote">每個功能有幾個人用、每一顆按鈕被點了幾下。不含內部帳號。</p></div>
+        <span class="pills">
+          <button type="button" data-tapdays="1" aria-pressed="false">今天</button>
+          <button type="button" data-tapdays="7" aria-pressed="true">7 天</button>
+          <button type="button" data-tapdays="30" aria-pressed="false">30 天</button>
+          <button type="button" data-tapdays="90" aria-pressed="false">90 天</button>
+        </span>
+      </div>
+      <div class="tabs" role="tablist" data-tabs="f">
+        <button type="button" role="tab" data-tab="feat" aria-selected="true">各功能</button>
+        <button type="button" role="tab" data-tab="taps" aria-selected="false">按鈕點擊</button>
+      </div>
+
+      <div data-group="f" data-pane="feat">
+        <div class="panel">
+          <div class="ptitle"><h3>功能使用</h3><span class="faint" id="featNote"></span></div>
+          <div class="scroll">
+            <table style="margin-top:8px">
+              <thead><tr><th>功能</th><th title="每人每天算一次：同一個人用了三天算 3">人・天</th><th>開 App 的人裡</th><th title="從別的功能切進來算一次，功能內換頁不算">進入</th><th>按鈕點擊</th><th style="width:30%">各畫面打開次數</th></tr></thead>
+              <tbody id="featRows"></tbody>
+            </table>
+          </div>
+          <details class="help"><summary>怎麼算的</summary><p>「人・天」是每人每天算一次，看的是幾個人在用，不會被同一個人反覆點開灌高；
+            「開 App 的人裡」用首頁的人・天當分母（每次開 App 都會落在首頁）。畫面歸哪個功能由 App 決定（<code>analytics.ts</code> 的 <code>FEATURE_OF</code>），
+            人數從 2026-12-03 那版開始才有，在那之前只有按鈕點擊。</p></details>
+        </div>
+      </div>
+
+      <div data-group="f" data-pane="taps" class="hide">
+        <div class="kpis k3">
+          <div class="panel kpi"><div class="label">總點擊</div><div class="value" id="tapTotal">—</div><div class="note" id="tapTotalNote"></div></div>
+          <div class="panel kpi"><div class="label">被點過的按鈕</div><div class="value" id="tapKinds">—</div><div class="note">畫面 × 按鈕的組合數</div></div>
+          <div class="panel kpi"><div class="label">最常點</div><div class="value" id="tapTop" style="font-size:20px">—</div><div class="note" id="tapTopNote"></div></div>
+        </div>
+        <div class="grid2">
+          <div class="panel">
+            <div class="ptitle"><h3>每日點擊</h3><span class="faint" id="tapDailyMax"></span></div>
+            <div class="chart" id="tapDaily"></div>
+            <div class="axis"><span class="faint" id="tapFrom"></span><span class="faint">今天</span></div>
+          </div>
+          <div class="panel"><h3>依畫面</h3><div id="tapScreens" class="bars"></div></div>
+        </div>
+        <div class="panel">
+          <div class="ptitle"><h3>每一顆按鈕</h3><select id="tapFilter" class="search"></select></div>
+          <div class="scroll tall">
+            <table>
+              <thead><tr><th>按鈕</th><th>畫面</th><th>次數</th><th style="width:38%">佔比</th></tr></thead>
+              <tbody id="tapRows"></tbody>
+            </table>
+          </div>
+          <details class="help"><summary>出現「（未命名）」怎麼辦</summary><p>按鈕名稱是程式自動抓的（按鈕上的字或無障礙標籤）。
+            出現「（未命名）」或很怪的名稱，代表那顆按鈕要在程式裡補 <code>tapId</code>。從 2026-11-24 那版開始記錄，在那之前沒有資料。</p></details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= 營收與成本 ======================= -->
+    <section class="page" data-page="money">
+      <div class="ph">
+        <div><h2>營收與成本</h2><p class="lede">訂閱收入，和 AI／語音花掉的錢。</p></div>
+        <span class="pills">
+          <button data-days="7" aria-pressed="false">7 天</button>
+          <button data-days="30" aria-pressed="true">30 天</button>
+          <button data-days="90" aria-pressed="false">90 天</button>
+        </span>
+      </div>
+      <div class="tabs" role="tablist" data-tabs="m">
+        <button type="button" role="tab" data-tab="sum" aria-selected="true">概況</button>
+        <button type="button" role="tab" data-tab="who" aria-selected="false">每人花費<span class="n" id="userCount"></span></button>
+        <button type="button" role="tab" data-tab="daily" aria-selected="false">每人每日 AI 用量</button>
+      </div>
+
+      <div data-group="m" data-pane="sum">
+        <div class="kpis">
+          <div class="panel kpi"><div class="label">付費訂戶（正式）</div><div class="value" id="pPaid">—</div><div class="note" id="pPaidNote"></div></div>
+          <div class="panel kpi"><div class="label">付費轉換率</div><div class="value" id="pConv">—</div><div class="note">付費訂戶 ÷ 已綁定帳號</div></div>
+          <div class="panel kpi"><div class="label">已關自動續訂</div><div class="value" id="pChurn">—</div><div class="note">這一期結束就會掉</div></div>
+          <div class="panel kpi"><div class="label">90 天扣款</div><div class="value" id="pRev">—</div><div class="note" id="pRevNote"></div></div>
+        </div>
+        <div class="kpis">
+          <div class="panel kpi"><div class="label">總成本</div><div class="value" id="kTotal">—</div><div class="note" id="kTotalNote"></div></div>
+          <div class="panel kpi"><div class="label">AI 文字</div><div class="value" id="kAi">—</div><div class="note" id="kAiNote"></div></div>
+          <div class="panel kpi"><div class="label">語音</div><div class="value" id="kTts">—</div><div class="note" id="kTtsNote"></div></div>
+          <div class="panel kpi"><div class="label">有用量的人</div><div class="value" id="kUsers">—</div><div class="note" id="kUsersNote"></div></div>
+        </div>
+        <div class="panel">
+          <div class="ptitle"><h3>每日成本</h3><span class="faint" id="chartMax"></span></div>
+          <div class="chart" id="chart"></div>
+          <div class="legend">
+            <span><i class="dot" style="background:var(--ai)"></i>AI 文字</span>
+            <span><i class="dot" style="background:var(--tts)"></i>語音</span>
+          </div>
+          <details class="help"><summary>單價與沒算進去的東西</summary><p>
+            成本以目前的單價換算（Haiku 5.5 $0.10／$0.50、Sonnet 5.5 $2／$10 per MTok；
+            Chirp3-HD US$30、Neural2 US$16 per 1M 字元；匯率 1 USD = 32 TWD）。
+            資料庫只存用量不存金額，單價改了把 PRICES 改掉就會整段重算。
+            不含 Cloud Functions 的實例費用。入袋 = 含稅價 ÷ 1.05 × 0.7（Apple 抽 30%）。</p></details>
+        </div>
+      </div>
+
+      <div data-group="m" data-pane="who" class="hide">
+        <div class="panel">
+          <div class="scroll tall" style="margin-top:0">
+            <table>
+              <thead><tr>
+                <th>使用者</th><th>會話</th><th>分析</th><th>課程</th><th>例句</th><th>小考</th>
+                <th>輸入 tok</th><th>輸出 tok</th><th>語音字元</th><th>成本</th>
+              </tr></thead>
+              <tbody id="users"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div data-group="m" data-pane="daily" class="hide">
+        <div class="panel">
+          <div class="ptitle">
+            <input id="dailySearch" class="search" placeholder="搜尋 uid 或暱稱" autocomplete="off" style="flex:1;max-width:280px">
+            <span class="row">
+              <span class="faint" id="dailyCount"></span>
+              <span class="pills">
+                <button type="button" data-dmetric="calls" aria-pressed="true">次數</button>
+                <button type="button" data-dmetric="cost" aria-pressed="false">成本</button>
+              </span>
+            </span>
+          </div>
+          <div class="scroll tall">
+            <table class="matrix">
+              <thead id="dailyHead"></thead>
+              <tbody id="dailyRows"></tbody>
+            </table>
+          </div>
+          <details class="help"><summary>怎麼讀這張表</summary><p>
+            一格是一個人一天，次數 = 會話＋分析＋課程＋例句＋小考（會話的第二段提示也算一次呼叫）。
+            游標停在格子上看明細。只列這段期間有用過 AI 的人。</p></details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= 紀錄與檢舉 ======================= -->
+    <section class="page" data-page="logs">
+      <div class="ph"><div><h2>紀錄與檢舉</h2><p class="lede" id="qNote">預設列最新 50 筆。客訴或退款要查單一個人時，貼 uid 或交易編號。</p></div></div>
+      <form id="search" class="row" style="margin-bottom:18px">
+        <input id="q" class="uid search" placeholder="uid、transactionId 或 originalTransactionId" autocomplete="off"
+          style="flex:1;min-width:220px;padding:9px 16px">
+        <button type="submit" class="primary">查詢</button>
+        <button type="button" id="clearQ">清除</button>
+      </form>
+      <div class="tabs" role="tablist" data-tabs="lg">
+        <button type="button" role="tab" data-tab="sub" aria-selected="true">訂閱事件</button>
+        <button type="button" role="tab" data-tab="apple" aria-selected="false">Apple 通知</button>
+        <button type="button" role="tab" data-tab="err" aria-selected="false">App 錯誤</button>
+        <button type="button" role="tab" data-tab="rep" aria-selected="false">內容檢舉<span class="n" id="repTabN"></span></button>
+      </div>
+
+      <div data-group="lg" data-pane="sub">
+        <div class="panel">
+          <div class="ptitle"><h3>我們因此做了什麼</h3><span class="faint" data-scope>最近 50 筆・只增不改</span></div>
+          <div class="scroll">
+            <table>
+              <thead><tr><th>時間</th><th>使用者</th><th>事件</th><th>方案</th><th>到期</th><th>來源</th><th>交易</th></tr></thead>
+              <tbody id="subEvents"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div data-group="lg" data-pane="apple" class="hide">
+        <div class="panel">
+          <div class="ptitle"><h3>Apple 告訴我們什麼</h3><span class="faint" data-scope>最近 50 筆・原始紀錄</span></div>
+          <div class="scroll">
+            <table>
+              <thead><tr><th>收到時間</th><th>使用者</th><th>類型</th><th>商品</th><th>金額</th><th>狀態</th><th>交易</th></tr></thead>
+              <tbody id="storeNotes"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div data-group="lg" data-pane="err" class="hide">
+        <div class="panel">
+          <div class="ptitle"><h3>App 錯誤與購買失敗</h3><span class="faint" data-scope>最近 50 筆・點訊息看完整紀錄</span></div>
+          <div class="scroll">
+            <table>
+              <thead><tr><th>時間</th><th>使用者</th><th>類型</th><th>版本</th><th>訊息</th></tr></thead>
+              <tbody id="clientLogs"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div data-group="lg" data-pane="rep" class="hide">
+        <div class="panel">
+          <div class="ptitle"><h3>使用者回報的 AI 內容</h3><span class="faint" id="reportCount"></span></div>
+          <div class="scroll">
+            <table>
+              <thead><tr><th>時間</th><th>使用者</th><th>情境</th><th>原因</th><th>內容</th></tr></thead>
+              <tbody id="contentReports"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <p id="error" class="err"></p>
+  </main>
+</div>
+
+<script>
+// 分頁切換放在一般 script：module 那段要等 firebase 載完，這段不依賴它，未登入時也不會報錯。
+// 頁面記在網址的 # 上，重新整理或把網址貼給別人都會停在同一頁
+(() => {
+  const pages = [...document.querySelectorAll('[data-page]')];
+  const ids = pages.map(p => p.dataset.page);
+  function show(id) {
+    if (!ids.includes(id)) id = 'overview';
+    for (const p of pages) p.classList.toggle('hide', p.dataset.page !== id);
+    for (const a of document.querySelectorAll('.side a')) {
+      if (a.getAttribute('href') === '#' + id) { a.setAttribute('aria-current', 'page'); document.getElementById('crumbPage').textContent = a.childNodes[1]?.textContent ?? ''; a.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }
+      else a.removeAttribute('aria-current');
+    }
+    window.scrollTo(0, 0);
+  }
+  /** 頁內分頁：data-tabs 是一組按鈕，data-group 相同的 data-pane 是它們對應的內容 */
+  function tab(group, name) {
+    for (const b of document.querySelectorAll(`[data-tabs="${group}"] [data-tab]`)) b.setAttribute('aria-selected', String(b.dataset.tab === name));
+    for (const p of document.querySelectorAll(`[data-group="${group}"][data-pane]`)) p.classList.toggle('hide', p.dataset.pane !== name);
+  }
+  for (const g of document.querySelectorAll('[data-tabs]')) {
+    g.addEventListener('click', ev => { const b = ev.target.closest('[data-tab]'); if (b) tab(g.dataset.tabs, b.dataset.tab); });
+  }
+  addEventListener('hashchange', () => show(location.hash.slice(1).split('/')[0]));
+  show(location.hash.slice(1).split('/')[0]);
+  /** 從別的地方跳過來（點 uid、點「要處理的事」）：換頁，必要時順便換到對應的頁內分頁 */
+  window.go = (page, group, name) => {
+    if (group) tab(group, name);
+    if (location.hash !== '#' + page) location.hash = page; else show(page);
+  };
+})();
+</script>
 
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
@@ -490,11 +778,15 @@ const num = n => Math.round(n).toLocaleString();
 let days = 30;
 
 $('auth').onclick = () => auth.currentUser ? signOut(auth) : signInWithPopup(auth, new GoogleAuthProvider());
+// 登入卡上那顆：沒登入時頂列的按鈕在角落，第一眼找不到
+$('auth2').onclick = () => signInWithPopup(auth, new GoogleAuthProvider());
 
 onAuthStateChanged(auth, user => {
   $('auth').textContent = user ? '登出' : '登入';
   $('who').textContent = user ? (user.email ?? '') : '';
   $('app').classList.toggle('hide', !user);
+  $('gate').classList.toggle('hide', !!user);
+  $('reloadStats').classList.toggle('hide', !user);
   $('error').textContent = '';
   if (user) { $('msg').textContent = ''; load(); }
   else $('msg').textContent = '請用有管理權限的 Google 帳號登入。';
@@ -571,6 +863,7 @@ async function loadLogs(q = '') {
 
   try {
     const list = await rows('subscriptionEvents', 'at', ['uid', 'transactionId', 'originalTransactionId'], q);
+    if (!q) alerts.sub = list.filter(e => LOUD.has(e.type) && Date.now() - Number(e.at ?? 0) < 7 * 86400e3).length;
     $('subEvents').innerHTML = !list.length
       ? `<tr><td colspan="7" class="faint">${q ? '查無紀錄' : '還沒有任何訂閱事件'}</td></tr>`
       : list.map(e => `<tr>
@@ -588,6 +881,7 @@ async function loadLogs(q = '') {
 
   try {
     const list = await rows('storeNotifications', 'receivedAt', ['uid', 'transactionId', 'originalTransactionId'], q);
+    if (!q) alerts.apple = list.filter(n => !n.processed || (!n.uid && n.unclaimed)).length;
     $('storeNotes').innerHTML = !list.length
       ? `<tr><td colspan="7" class="faint">${q ? '查無紀錄' : '還沒有收到 Apple 的通知（App Store Connect 上的網址設好了嗎？）'}</td></tr>`
       : list.map(n => `<tr>
@@ -606,6 +900,11 @@ async function loadLogs(q = '') {
   try {
     // clientLogs 的交易編號只在 detail 的文字裡，查不到欄位，所以只用 uid 查
     const list = await rows('clientLogs', 'createdAt', ['uid'], q);
+    if (!q) {
+      const day = list.filter(l => Date.now() - Number(l.createdAt ?? 0) < 86400e3);
+      alerts.err = day.length; alerts.errMore = day.length === list.length && list.length >= 50;
+      alerts.buy = day.filter(l => l.kind === 'purchase').length;
+    }
     $('clientLogs').innerHTML = !list.length
       ? `<tr><td colspan="5" class="faint">${q ? '查無紀錄（這一塊只能用 uid 查）' : '還沒有任何回報'}</td></tr>`
       : list.map(l => `<tr>
@@ -618,7 +917,34 @@ async function loadLogs(q = '') {
   } catch (e) {
     $('clientLogs').innerHTML = `<tr><td colspan="5" class="err">讀取失敗：${esc(e?.message ?? e)}</td></tr>`;
   }
+  if (!q) renderAlerts();
 }
+
+/**
+ * 總覽的「要處理的事」。只算真的要有人去看的：付了錢出狀況、Apple 通知沒對上帳號、
+ * 24 小時內的錯誤、檢舉。全部是 0 的時候也列出來（淡色）——空白的話分不出「沒事」和「沒載到」
+ */
+const alerts = {};
+function renderAlerts() {
+  const rowsOf = [
+    [alerts.sub, '7 天內的退款、扣款失敗、驗證失敗', 'sub'],
+    [alerts.apple, 'Apple 通知沒處理完或沒有帳號認領', 'apple'],
+    [alerts.buy, '24 小時內的購買失敗', 'err'],
+    [alerts.err, alerts.errMore ? '24 小時內的 App 錯誤（只讀了最新 50 筆，實際更多）' : '24 小時內的 App 錯誤', 'err'],
+    [alerts.rep, '內容檢舉（累計）', 'rep'],
+  ];
+  $('oAlerts').innerHTML = rowsOf.map(([n, t, tab]) => `<a class="alert ${n ? 'on' : ''}" data-alert="${tab}">
+      <span class="n">${n == null ? '…' : num(n)}${n && tab === 'err' && alerts.errMore ? '+' : ''}</span>
+      <span class="t">${esc(t)}</span><span class="go">→</span></a>`).join('');
+  // 錢的問題才掛在導覽上：錯誤每天都有幾筆，掛上去會變成永遠亮著、沒人看的紅點
+  const money = (alerts.sub ?? 0) + (alerts.apple ?? 0) + (alerts.buy ?? 0);
+  $('navAlert').textContent = money;
+  $('navAlert').classList.toggle('hide', !money);
+}
+$('oAlerts').addEventListener('click', ev => {
+  const a = ev.target.closest('[data-alert]');
+  if (a) go('logs', 'lg', a.dataset.alert);
+});
 
 // ---------- 按鈕點擊（tapStats）----------
 
@@ -875,6 +1201,8 @@ function renderTrend(byDate) {
 
   const g = (d, k) => byDate.get(d)?.[k] ?? null;
   dayBars('tDau', dayList, d => g(d, 'dau'), { maxId: 'tDauMax' });
+  $('oDauChart').classList.toggle('dense', dayList.length > 45);
+  dayBars('oDauChart', dayList, d => g(d, 'dau'), { maxId: 'oDauMax' });
   dayBars('tNew', dayList, d => g(d, 'newUsers'), { maxId: 'tNewMax' });
   // 累計值相減：前一天也有快照才算得出來
   const prevDay = d => taipeiDayOf(d, -1);
@@ -900,6 +1228,7 @@ function renderTrend(byDate) {
     ['當天上第一堂', f.new ? f.firstLesson / f.new * 100 : 0],
     ['第 1 天回來', rate(r[1])], ['第 7 天回來', rate(r[7])], ['第 30 天回來', rate(r[30])],
   ], { fmt: v => `${Math.round(v)}%` });
+  $('oFunnel').innerHTML = $('funnel').innerHTML;
   $('funnel').insertAdjacentHTML('beforeend', `<span class="faint">樣本：${f.new} 人註冊；第 1／7／30 天各有 ${r[1].base}／${r[7].base}／${r[30].base} 人滿期</span>`);
 
   // 熱度用背景深淺，數字本身還是寫出來——只靠顏色的話色弱和列印都讀不到
@@ -1004,6 +1333,17 @@ function renderStats() {
   $('uLinked').textContent = num(a.linked);
   $('uLinkedNote').textContent = `綁定率 ${pct(a.linked, a.total)}`;
 
+  $('oDau').textContent = num(a.active1);
+  $('oDauNote').textContent = `30 天 ${num(a.active30)}・黏著 ${pct(a.active1, a.active30)}`;
+  $('oWau').textContent = num(a.active7);
+  $('oWauNote').textContent = `佔全部帳號 ${pct(a.active7, a.total)}`;
+  $('oNew').textContent = num(s(today));
+  $('oNewNote').textContent = `昨天 ${s(yest)}・7 天 ${last7}`;
+  $('oStudy').textContent = num(l.studiedToday);
+  $('oStudyNote').textContent = `今天用 AI ${num(ai.usersToday)} 人・${num(ai.callsToday)} 次`;
+  $('oPaid').textContent = num(p.prod);
+  $('oPaidNote').textContent = `轉換率 ${pct(p.prod, a.linked)}${p.willChurn ? `・${p.willChurn} 人關了續訂` : ''}`;
+
   // 每日新增：堆疊已綁定（下）和訪客（上）
   const N = 90;
   const dayList = Array.from({ length: N }, (_, i) => taipeiDay(N - 1 - i));
@@ -1072,6 +1412,9 @@ function renderStats() {
 
   // 檢舉
   $('reportCount').textContent = `共 ${reports.total} 筆・列最新 ${reports.latest.length} 筆`;
+  $('repTabN').textContent = reports.total || '';
+  alerts.rep = reports.total;
+  renderAlerts();
   $('contentReports').innerHTML = reports.latest.length ? reports.latest.map(x => `<tr>
       <td>${esc(when(x.at))}</td>
       <td class="uid link" data-uid="${esc(x.uid)}">${esc(x.uid)}</td>
@@ -1105,6 +1448,7 @@ function renderUserList() {
       ai: (a, b) => b.aiPeriod - a.aiPeriod || (b.aiToday ?? 0) - (a.aiToday ?? 0),
     }[ulist]);
   $('ulCount').textContent = q ? `${list.length}／${all.length} 人` : `共 ${all.length} 人`;
+  $('ulTabN').textContent = all.length;
   $('ulAiHead').textContent = `近 ${days} 天 AI`;
   $('userList').innerHTML = list.length ? list.map(u => `<tr>
       <td class="uid link" data-uid="${esc(u.uid)}">${esc(u.uid.slice(0, 10))}…</td>
@@ -1175,7 +1519,9 @@ document.addEventListener('click', ev => {
   if (!uid) return;
   $('q').value = uid;
   loadLogs(uid);
-  $('sLogs').scrollIntoView({ behavior: 'smooth' });
+  // 檢舉那一格不跟著 uid 篩，停在那裡會以為沒查到
+  const onRep = document.querySelector('[data-tabs="lg"] [aria-selected="true"]')?.dataset.tab === 'rep';
+  go('logs', onRep ? 'lg' : null, 'sub');
 });
 
 $('search').addEventListener('submit', ev => { ev.preventDefault(); loadLogs($('q').value.trim()); });
@@ -1232,6 +1578,8 @@ function render(rows) {
   $('kTtsNote').textContent = total ? `佔 ${Math.round(tts / total * 100)}%` : '';
   $('kUsers').textContent = users.length;
   $('kUsersNote').textContent = users.length ? `平均每人 ${nt(total / users.length)}` : '';
+  $('oCost').textContent = nt(total);
+  $('oCostNote').textContent = `最近 ${days} 天・每天 ${nt(total / days)}`;
 
   // 每日長條：一天一根，堆疊 AI 和語音兩段，中間留 2px 的底色縫
   const dayList = Array.from({ length: days }, (_, i) => taipeiDay(days - 1 - i));
@@ -1246,7 +1594,7 @@ function render(rows) {
     </div>`;
   }).join('');
 
-  $('userCount').textContent = `${users.length} 人`;
+  $('userCount').textContent = users.length || '';
   $('users').innerHTML = users.length ? users.map(u => `<tr>
     <td class="uid link" data-uid="${esc(u.uid)}">${esc(u.uid ?? "(未知)")}</td>
     <td>${u.chat}</td><td>${u.report}</td><td>${u.lesson}</td><td>${u.example}</td><td>${u.quiz}</td>
