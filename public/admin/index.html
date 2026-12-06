@@ -21,7 +21,8 @@
     font: 14px/1.5 -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; -webkit-font-smoothing: antialiased; }
   .muted { color: var(--sub); }
   .faint { color: var(--faint); font-size: 13px; }
-  button { font: inherit; font-size: 13px; font-weight: 600; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  /* 按鈕字一律不折行：窄螢幕被擠時寧可讓旁邊的文字讓位，四個字排成直排是最難看的跑版 */
+  button { white-space: nowrap; flex-shrink: 0; font: inherit; font-size: 13px; font-weight: 600; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
     border-radius: 999px; padding: 7px 15px; cursor: pointer; transition: background .15s, border-color .15s; }
   button:hover { background: var(--soft); }
   button[aria-pressed="true"] { background: var(--brand); color: #fff; border-color: var(--brand); }
@@ -48,7 +49,7 @@
   body:has(#app:not(.hide)) .top { margin-left: var(--side-w); }
   body:has(#app:not(.hide)) .top .brand { display: none; }
   .top-in { padding: 0 32px; height: 64px; display: flex; align-items: center; gap: 14px; }
-  .brand { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 800; letter-spacing: -0.3px; margin: 0; }
+  .brand { white-space: nowrap; flex: none; display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 800; letter-spacing: -0.3px; margin: 0; }
   /* 沒登入時沒有分頁可言，麵包屑只在登入後出現 */
   .crumb { display: none; }
   body:has(#app:not(.hide)) .crumb { display: inline; }
@@ -90,9 +91,13 @@
   @media (max-width: 860px) {
     body:has(#app:not(.hide)) .top { margin-left: 0; }
     body:has(#app:not(.hide)) .top .brand { display: flex; }
-    .top-in { padding: 0 16px; height: 56px; }
+    /* 手機：「更新於…」整句塞不進一列，擠在中間會把品牌和按鈕壓成直排（實機踩過）。
+       讓它換到第二列自己一行；頂列因此變高，所以頂列不黏、改由下面的分頁列黏在最上面 */
+    .top { position: static; }
+    .top-in { padding: 8px 16px; height: auto; min-height: 56px; flex-wrap: wrap; gap: 4px 10px; }
+    #statsAt { order: 9; flex-basis: 100%; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     body:has(#app:not(.hide)) .crumb, .top #who { display: none; }
-    .side { position: sticky; top: 56px; width: auto; bottom: auto; z-index: 15; flex-direction: row; overflow-x: auto; gap: 4px;
+    .side { position: sticky; top: 0; width: auto; bottom: auto; z-index: 15; flex-direction: row; overflow-x: auto; gap: 4px;
       padding: 8px 16px; border-right: 0; border-bottom: 1px solid var(--line); scrollbar-width: none; }
     .side::-webkit-scrollbar { display: none; }
     .side .grp, .side .ws, .side .foot { display: none; }
@@ -137,7 +142,10 @@
   .kpis.k6 { grid-template-columns: repeat(3, 1fr); }
   @container (min-width: 900px) { .kpis.k6 { grid-template-columns: repeat(6, 1fr); } }
   @container (max-width: 640px) { .kpis { grid-template-columns: repeat(2, 1fr); } .kpis.k3 { grid-template-columns: repeat(3, 1fr); } }
-  @container (max-width: 460px) { .kpis.k6, .kpis.k3 { grid-template-columns: repeat(2, 1fr); } .kpi .value { font-size: 24px !important; } }
+  /* 三格排成兩欄時落單的那格拉滿整列，不然右下角會空出一塊灰底。
+     字級只縮純數字的格子：帶 inline 字級的是文字型（「最常點」那種），本來就比較小 */
+  @container (max-width: 460px) { .kpis.k6, .kpis.k3 { grid-template-columns: repeat(2, 1fr); } .kpis.k3 > .kpi:last-child { grid-column: 1 / -1; }
+    .kpi .value:not([style]) { font-size: 24px !important; } }
   .kpis .kpi { border: 0; border-radius: 0; margin: 0; }
   .kpi { padding: 18px 22px; }
   .kpi .label { font-size: 13px; color: var(--sub); font-weight: 500; }
@@ -165,6 +173,9 @@
   .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
   .bars { margin-top: 14px; display: grid; gap: 9px; }
   .bar { display: grid; grid-template-columns: minmax(80px, 38%) 1fr 64px; align-items: center; gap: 10px; font-size: 13px; }
+  .bar.ls { grid-template-columns: minmax(90px, 22%) 1fr 150px; }
+  /* 手機上 150px 的數字欄會把長條擠到剩一根線，縮窄後數字和「答錯」允許折成兩行 */
+  @container (max-width: 520px) { .bar.ls { grid-template-columns: 84px 1fr 96px; } .bar.ls .v { line-height: 1.35; } }
   .bar .k { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sub); }
   .bar .track { height: 8px; background: var(--soft); border-radius: 999px; overflow: hidden; }
   .bar .fill { height: 100%; background: var(--ai); border-radius: 999px; }
@@ -1143,7 +1154,7 @@ function renderLessons() {
       const drop = i && prev > n ? ` <span class="err">−${num(prev - n)}</span>` : '';
       const label = i === l.total ? '上完' : `第 ${i + 1} 步・${l.kind[i] === 'choice' ? '題目' : l.kind[i] === 'learn' ? '講解' : '?'}`;
       const w = l.wrong[i] ? ` <span class="faint">答錯 ${num(l.wrong[i])}</span>` : '';
-      return `<div class="bar" style="grid-template-columns:minmax(90px,22%) 1fr 150px"><span>${label}</span>
+      return `<div class="bar ls"><span>${label}</span>
         <span class="track"><span class="fill" style="display:block;width:${(n / max * 100).toFixed(1)}%"></span></span>
         <span class="v">${num(n)}${drop}${w}</span></div>`;
     }).join('');
