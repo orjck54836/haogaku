@@ -9,7 +9,8 @@
     "ios": "expo run:ios",
     "android": "expo run:android",
     "generate-lessons": "tsx scripts/generate-lessons.ts",
-    "generate-reading-words": "tsx scripts/generate-reading-words.ts"
+    "generate-reading-words": "tsx scripts/generate-reading-words.ts",
+    "admin-lessons": "tsx scripts/admin-lessons.ts"
   },
   "dependencies": {
     "@expo-google-fonts/noto-serif-tc": "^0.4.5",

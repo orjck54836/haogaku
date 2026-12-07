@@ -39,6 +39,23 @@ import { PlanId, planById, guestLimits } from '../content/plans';
 import { SavedReport, addReport, trimReports, makeReport, retentionOf, fetchReports, pushReport, dropReport, pruneReports, ChatNote, addChatNote } from '../lib/reports';
 import type { ChatReport } from '../lib/ai';
 
+/** 上完一堂課的成績。欄位名短：一個人最多存 50 筆，跟著整份 users 文件來回傳 */
+export type LessonResult = {
+  id: string;
+  /** 內容版本（初級／進階）。非主題課兩階內容一樣，不帶 */
+  v?: LevelId;
+  at: number;
+  /** 這次實際作答的題數：從中間接著上的話，前面沒答的不算 */
+  q: number;
+  /** 第一次就答對的題數 */
+  ok: number;
+  /** App 在前景的秒數。切出去的時間不算，不然去回個訊息就變成「這堂課要 40 分鐘」 */
+  sec: number;
+  /** 這堂以前上完過 */
+  again?: boolean;
+};
+export const MAX_LESSON_LOG = 50;
+
 export type Goal = 'travel' | 'study' | 'work' | 'hobby';
 
 /** 學習目標的中文說法。畫面和 AI 會話的 prompt 都要用，所以放在型別旁邊共用 */
@@ -106,6 +123,12 @@ export type Progress = {
    * 放 progress 跟著雲端走：最多 20 筆、每筆一兩句話，不值得另開集合
    */
   misses: LessonMiss[];
+  /**
+   * 最近上完的課（新的在前，最多 MAX_LESSON_LOG 筆）。`completed` 只有 id，
+   * 看不出哪天上的、答得怎樣；後台查單一學生的學習歷程讀這份（adminLearner）。
+   * 放 progress 跟著雲端走：後台讀不了手機本機的東西
+   */
+  lessonLog: LessonResult[];
   /** 最後一次做ゆい小考的日子。邀請隔天才再發一次，天天考就從朋友變成老師 */
   quizDay: string | null;
   /** 有學習的日子，最近兩週。週曆用（見 lib/streak.ts） */
@@ -155,7 +178,7 @@ type Store = { profile: Profile; progress: Progress; words: Word[]; reports: Sav
 
 const emptyStore: Store = {
   profile: { onboarded: false, nickname: '', jaName: '', intro: '', photo: '', goal: 'travel', startLevel: 'L2', dailyGoal: 50, speechRate: 1.0, leaderboard: true, plan: 'free' },
-  progress: { completed: [], xp: 0, streak: 0, lastDay: null, todayXp: { date: '', xp: 0 }, resume: null, chats: 0, aiRemaining: null, review: emptyReview, chatNotes: [], inbox: null, yuiWelcomed: false, yuiEventDay: null, yuiDailyDay: null, misses: [], quizDay: null,
+  progress: { completed: [], xp: 0, streak: 0, lastDay: null, todayXp: { date: '', xp: 0 }, resume: null, chats: 0, aiRemaining: null, review: emptyReview, chatNotes: [], inbox: null, yuiWelcomed: false, yuiEventDay: null, yuiDailyDay: null, misses: [], lessonLog: [], quizDay: null,
     // 新的人先送一張：第一週最容易斷，斷在第三天的人幾乎不會再開始第二次
     days: [], frozenDays: [], freezes: 1, checkins: 0, lastCheckin: null, omikuji: null, omikujiSeen: [], jlpt: {}, jlptXp: [] },
   words: [],
@@ -260,6 +283,7 @@ type DataCtx = Store & {
   addXp: (n: number) => void;
   /** 課程裡第一次答錯某題時記下來，ゆい小考會拿來出題 */
   recordMiss: (m: Omit<LessonMiss, 'at'>) => void;
+  recordLessonResult: (r: Omit<LessonResult, 'at'>) => void;
   /** 小考答完：答對的錯題移掉、記下今天考過 */
   finishQuiz: (resolvedMisses: string[]) => void;
   completeLesson: (id: string) => void;
@@ -886,6 +910,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
       // 同一題錯第二次就把它移到最前面，不重複存
       return { ...p, misses: [{ ...m, at: Date.now() }, ...p.misses.filter(x => missKey(x) !== k)].slice(0, MAX_MISSES) };
     }),
+    recordLessonResult: r => withProgress(p => ({
+      ...p, lessonLog: [{ ...r, at: Date.now() }, ...p.lessonLog].slice(0, MAX_LESSON_LOG),
+    })),
     finishQuiz: resolved => withProgress(p => ({
       ...p, quizDay: today(), misses: p.misses.filter(m => !resolved.includes(missKey(m))),
     })),
@@ -968,6 +995,9 @@ function merge(d: Partial<Store>): Store {
       yuiDailyDay: typeof d.progress?.yuiDailyDay === 'string' ? d.progress.yuiDailyDay : null,
       misses: Array.isArray(d.progress?.misses)
         ? d.progress.misses.filter((m: any) => m && typeof m.line === 'string' && typeof m.question === 'string' && typeof m.answer === 'string').slice(0, MAX_MISSES)
+        : [],
+      lessonLog: Array.isArray(d.progress?.lessonLog)
+        ? d.progress.lessonLog.filter((r: any) => r && typeof r.id === 'string' && typeof r.at === 'number').slice(0, MAX_LESSON_LOG)
         : [],
       quizDay: typeof d.progress?.quizDay === 'string' ? d.progress.quizDay : null,
       // 以下是連續保護和簽到，後來才加的。舊資料的週曆用 streak 往回推，不然更新後整排空白

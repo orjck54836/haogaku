@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { View, ScrollView } from 'react-native';
+import { View, ScrollView, AppState } from 'react-native';
 import { Pressable } from '../ui/Tap';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -99,6 +99,40 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
    */
   const variant = lesson.kind === 'gen' ? d.profile.startLevel : undefined;
   const reached = useRef<Set<number>>(new Set());
+
+  /**
+   * 這堂課的成績（完成時送 `lesson_result`、存進 `progress.lessonLog`）。
+   * 漏斗只說得出「在哪一步走掉」，說不出「上完的人上得怎樣」——太難和太簡單的課
+   * 完成率可能一樣高，要看第一次就答對的比例才分得出來。
+   *
+   * 每題只看**第一次作答**對不對：可以一直按到對，看最後結果的話每個人都是滿分。
+   * 用 ref 不用 answers：從單元內容跳張時 answers 會清空，成績不能跟著清
+   */
+  const firstTry = useRef<Map<number, boolean>>(new Map());
+  const again = useRef(d.progress.completed.includes(lesson.id));
+  /** 前景時間：切出去回訊息的時間不算，不然平均時間會被少數人拉到半小時 */
+  const activeMs = useRef(0);
+  const activeSince = useRef<number | null>(AppState.currentState === 'active' ? Date.now() : null);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', st => {
+      if (st === 'active') { activeSince.current ??= Date.now(); return; }
+      if (activeSince.current !== null) { activeMs.current += Date.now() - activeSince.current; activeSince.current = null; }
+    });
+    return () => sub.remove();
+  }, []);
+  function reportResult() {
+    if (activeSince.current !== null) { activeMs.current += Date.now() - activeSince.current; activeSince.current = Date.now(); }
+    const sec = Math.min(3600, Math.round(activeMs.current / 1000));
+    const q = firstTry.current.size;
+    const ok = [...firstTry.current.values()].filter(Boolean).length;
+    track('lesson_result', {
+      lesson: lesson.id, q, ok, sec, total: lesson.steps.length, first: firstLesson.current, again: again.current,
+      ...(variant ? { v: variant } : {}),
+    });
+    d.recordLessonResult({ id: lesson.id, q, ok, sec, ...(variant ? { v: variant } : {}), ...(again.current ? { again: true } : {}) });
+    // 同一個畫面從單元內容跳回去再上完一次，那次就是重上
+    again.current = true;
+  }
   useEffect(() => {
     // 完成記成「第 total 步」：漏斗的終點和每一步用同一把尺，後台才直接相減得出流失
     const i = finished ? lesson.steps.length : step;
@@ -167,6 +201,7 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
   function choose(i: number) {
     const c = s as ChoiceStep;
     if (solved) return;
+    if (!firstTry.current.has(step)) firstTry.current.set(step, i === c.answer);
     if (i === c.answer) {
       // 只有第一次答對才給 XP：可以回到上一題，不擋的話來回走就能重複刷分
       if (!scored.current.has(step)) {
@@ -178,7 +213,8 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
     } else {
       // 每題只記第一次答錯：要看的是「幾個人在這題卡住」，不是有人連按五個錯的
       if (!wrong.length) {
-        track('lesson_wrong', { lesson: lesson.id, step, total: lesson.steps.length, ...(variant ? { v: variant } : {}) });
+        // pick：選了哪個錯的。很多人選同一個的話，多半是那個選項其實也說得通，該改題目
+        track('lesson_wrong', { lesson: lesson.id, step, pick: i, total: lesson.steps.length, ...(variant ? { v: variant } : {}) });
         // 記在他自己身上：後台的 lesson_wrong 只有全站加總，ゆい小考要知道的是「他」錯了哪題
         d.recordMiss({ lessonId: lesson.id, line: c.line, lineZh: c.lineZh, question: c.question, answer: c.options[c.answer]?.text ?? '' });
       }
@@ -195,6 +231,7 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
       setStep(step + 1);
     } else {
       earned.current += xp.finish; d.addXp(xp.finish);
+      reportResult();
       d.completeLesson(lesson.id);
       setFinished(true);
     }

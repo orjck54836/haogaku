@@ -1133,9 +1133,22 @@ async function countTaps(uid: string | undefined, raw: unknown) {
  * - `w` 每一步答錯的次數：某一題錯特別多，多半就是在那裡被勸退的
  * - `fb` 課後「這堂課怎麼樣」的四個答案（`課程｜答案`）
  * - `n` 每堂課的總步數、`k` 每一步是講解還是題目：後台畫漏斗要知道終點在哪、卡住的是哪種
+ * - `wo` 答錯時選了哪個選項（`課程｜步｜選項`）：很多人選同一個錯的，多半是題目有兩個說得通的答案
+ * - `r` 上完時的成績（`課程｜欄位`）：`n` 上完次數、`q` 作答題數、`ok` 第一次就答對的題數、
+ *   `sec` 前景秒數、`again` 重上的次數、`fn`／`fq`／`fok` 只算第一堂課的那些。
+ *   存總和不存平均：increment 才能並發加，平均在後台除。
+ *   漏斗只看得出「在哪一步走掉」，太難和太簡單的課完成率可能一樣——要看答對率才分得出來
  */
-const LESSON_EVENTS = new Set(['lesson_step', 'lesson_wrong', 'lesson_feedback']);
+const LESSON_EVENTS = new Set(['lesson_step', 'lesson_wrong', 'lesson_feedback', 'lesson_result']);
 const FEEDBACK = new Set(['easy', 'right', 'hard', 'lost']);
+
+/** 課程 id 加上內容版本：`課程#L2`／`課程#L3`，舊版 App 沒送程度就用總步數 `課程#7`（理由見 countLessons 裡） */
+function lessonKey(lesson: string, p: any) {
+  const total = Number(p.total);
+  const tag = p.v === 'L2' || p.v === 'L3' ? p.v
+    : Number.isInteger(total) && total > 0 && total < 100 ? `${total}` : '';
+  return tag ? `${lesson}#${tag}` : lesson;
+}
 
 async function countLessons(uid: string | undefined, raw: unknown) {
   if (uid && INTERNAL_UIDS.has(uid)) return;
@@ -1143,15 +1156,28 @@ async function countLessons(uid: string | undefined, raw: unknown) {
   const clean = (v: unknown, n: number) => String(v ?? '?').slice(0, n).replace(/[.\/\[\]`*~｜]/g, '_').trim() || '?';
   // 步數只收合理範圍的整數：改過的 client 不能用任意數字把文件撐大
   const idx = (v: unknown) => { const x = Number(v); return Number.isInteger(x) && x >= 0 && x < 100 ? x : null; };
-  const inc: Record<string, Record<string, number>> = { s: {}, f: {}, w: {}, fb: {} };
+  const inc: Record<string, Record<string, number>> = { s: {}, f: {}, w: {}, fb: {}, wo: {}, r: {} };
   const n: Record<string, number> = {}, k: Record<string, string> = {};
-  const add = (m: string, key: string) => { inc[m][key] = (inc[m][key] ?? 0) + 1; };
+  const add = (m: string, key: string, by = 1) => { inc[m][key] = (inc[m][key] ?? 0) + by; };
   for (const e of raw.slice(0, 20)) {
     if (!LESSON_EVENTS.has(e?.name)) continue;
     const p = e.params ?? {};
     const lesson = clean(p.lesson, 40);
     if (e.name === 'lesson_feedback') {
       if (FEEDBACK.has(p.answer)) add('fb', `${lesson}｜${p.answer}`);
+      continue;
+    }
+    if (e.name === 'lesson_result') {
+      const q = idx(p.q), ok = idx(p.ok), sec = Number(p.sec);
+      if (q === null || ok === null || ok > q) continue;
+      const lid = lessonKey(lesson, p);
+      add('r', `${lid}｜n`); add('r', `${lid}｜q`, q); add('r', `${lid}｜ok`, ok);
+      // 前景秒數手機已經壓在 1 小時內；這裡再擋一次，改過的 client 不能用一筆把平均拉爆
+      if (Number.isFinite(sec) && sec >= 0) add('r', `${lid}｜sec`, Math.min(3600, Math.round(sec)));
+      if (p.again === true) add('r', `${lid}｜again`);
+      if (p.first === true) { add('r', `${lid}｜fn`); add('r', `${lid}｜fq`, q); add('r', `${lid}｜fok`, ok); }
+      const total = idx(p.total);
+      if (total) n[lid] = total;
       continue;
     }
     const i = idx(p.step);
@@ -1162,10 +1188,14 @@ async function countLessons(uid: string | undefined, raw: unknown) {
      * 看起來像一大群人卡在那一題。新版 App 送 `v`（程度）；舊版沒有，就用總步數分，
      * 至少步數不同的兩份不會疊在一起。lesson_wrong 舊版連 total 都沒有，只能記在沒分版的 key 上
      */
-    const tag = p.v === 'L2' || p.v === 'L3' ? p.v : idx(p.total) ? `${idx(p.total)}` : '';
-    const lid = tag ? `${lesson}#${tag}` : lesson;
+    const lid = lessonKey(lesson, p);
     const key = `${lid}｜${i}`;
-    if (e.name === 'lesson_wrong') { add('w', key); continue; }
+    if (e.name === 'lesson_wrong') {
+      add('w', key);
+      const pick = idx(p.pick);
+      if (pick !== null && pick < 10) add('wo', `${key}｜${pick}`);
+      continue;
+    }
     add('s', key);
     if (p.first === true) add('f', key);
     const total = idx(p.total);
@@ -2357,6 +2387,40 @@ export const adminStats = onCall(
         unknownDay: remNoDay, days: remDays, windowDays: REM_DAYS,
       },
       reports: { total: reportsTotal, latest: reports },
+    };
+  },
+);
+
+/**
+ * 後台查單一學生的學習歷程：上了哪些課、哪天上的、第一次答對幾題、花多久、還有哪些錯題沒補回來。
+ *
+ * 走後端而不是把 users 開給 admin：users 裡有自我介紹、學習目標、單字本，
+ * 規則一開就是整份可讀。這裡只挑學習紀錄那幾個欄位回傳，單字本只回數量。
+ * `lessonLog` 是 2026-12-07 之後才開始記的，之前上完的課只有 `completed` 的 id、沒有日期和成績。
+ */
+export const adminLearner = onCall(
+  { region: 'asia-east1', timeoutSeconds: 30, memory: '256MiB', maxInstances: 2 },
+  async req => {
+    await requireAdmin(req);
+    const uid = typeof req.data?.uid === 'string' ? req.data.uid.trim().slice(0, 128) : '';
+    if (!uid || uid.includes('/')) throw new HttpsError('invalid-argument', '要給 uid');
+    const snap = await db.doc(`users/${uid}`).get();
+    if (!snap.exists) return { found: false };
+    const d = snap.data() ?? {};
+    const p = d.progress ?? {};
+    const arr = (v: unknown) => (Array.isArray(v) ? v : []);
+    return {
+      found: true,
+      name: String(d.profile?.nickname ?? '').slice(0, 20),
+      level: d.profile?.startLevel ?? null,
+      xp: Number(p.xp) || 0,
+      completed: arr(p.completed).filter((x): x is string => typeof x === 'string'),
+      lessonLog: arr(p.lessonLog).slice(0, 50),
+      misses: arr(p.misses).slice(0, 20).map((m: any) => ({
+        lessonId: m?.lessonId ?? '', question: m?.question ?? '', line: m?.line ?? '', answer: m?.answer ?? '', at: m?.at ?? 0,
+      })),
+      words: arr(d.words).length,
+      days: arr(p.days),
     };
   },
 );

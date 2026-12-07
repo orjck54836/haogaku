@@ -342,6 +342,7 @@
               <tbody id="userList"></tbody>
             </table>
           </div>
+          <div id="learner" class="hide" style="margin-top:14px"></div>
           <details class="help"><summary>小技巧</summary><p>點 uid 會跳到「紀錄與檢舉」，一次看他的訂閱、Apple 通知和錯誤紀錄。
             「期間 AI」的天數跟著「營收與成本」頁的 7／30／90 天。</p></details>
         </div>
@@ -488,6 +489,8 @@
       </div>
       <div class="tabs" role="tablist" data-tabs="ls">
         <button type="button" role="tab" data-tab="steps" aria-selected="true">逐步人數</button>
+        <button type="button" role="tab" data-tab="res" aria-selected="false">成績</button>
+        <button type="button" role="tab" data-tab="wq" aria-selected="false">錯題</button>
         <button type="button" role="tab" data-tab="fb" aria-selected="false">課後回饋</button>
       </div>
       <div data-group="ls" data-pane="steps">
@@ -496,6 +499,30 @@
           <details class="help"><summary>怎麼讀這張表</summary><p>「答錯」是那一步第一次就答錯的人數。從中途接著上的人不會出現在前面幾步，所以偶爾後一步會比前一步多。
             直接滑掉 App 的也算得到。不含內部帳號。從 2026-11-27 那版開始記錄。同一堂課初級和進階是不同內容，分開列；
             標「舊資料」的是 12/05 以前兩階混在一起的紀錄，看不準。</p></details>
+        </div>
+      </div>
+      <div data-group="ls" data-pane="res" class="hide">
+        <div class="panel">
+          <h3>每堂課上得怎樣</h3>
+          <div class="scroll">
+            <table style="margin-top:8px">
+              <thead><tr><th>課程</th><th>上完</th><th title="第一次作答就答對的題數 ÷ 作答題數">第一次就答對</th><th>平均時間</th><th>重上</th><th title="課後回饋：太簡單／剛好／有點難／看不懂">回饋（易／好／難／懂不了）</th></tr></thead>
+              <tbody id="lsResults"></tbody>
+            </table>
+          </div>
+          <details class="help"><summary>怎麼讀這張表</summary><p>由答對率低排到高：最上面的是最難的課。答對率每題只看<strong>第一次作答</strong>（可以一直按到對，看最後結果每個人都是滿分）。
+            低於 60% 標紅、高於 95% 標灰——後者可能太簡單。時間只算 App 在前景的時間。
+            「只看第一堂課」勾著時只算新人的第一堂。從 2026-12-07 那版開始記錄，舊版 App 不會送。</p></details>
+        </div>
+      </div>
+      <div data-group="ls" data-pane="wq" class="hide">
+        <div class="panel">
+          <h3>錯最多的題目</h3>
+          <div id="lsWrongQs"></div>
+          <details class="help"><summary>怎麼讀這張表</summary><p>錯誤率＝第一次就答錯的人 ÷ 走到這題的人（不分是不是第一堂課）。
+            下面列出大家選了哪個錯的選項：<strong>很多人選同一個錯的，多半是那個選項其實也說得通，該改題目</strong>，不是學生不會。
+            「選了哪個」從 2026-12-07 那版開始記錄，之前的答錯只有次數。題目內容讀 admin/lessons.json，
+            改過課程要重跑 <code>npm run admin-lessons</code> 再部署 hosting，不然題目會對不上。</p></details>
         </div>
       </div>
       <div data-group="ls" data-pane="fb" class="hide">
@@ -1092,7 +1119,37 @@ for (const b of document.querySelectorAll('[data-lsdays]')) {
 }
 $('lsFirst').onchange = () => renderLessons();
 
+/**
+ * 題目對照表（scripts/admin-lessons.ts 產生）。lessonStats 只有「第幾步、選了第幾個」，
+ * 要對上題目原文才看得出是哪一題。載不到也不擋：表格照畫，只是退回「第 N 步」
+ */
+let LC = null;
+async function loadLessonContent() {
+  // 絕對路徑：cleanUrls 下網址可能是 /admin（沒有斜線），相對路徑會去抓 /lessons.json
+  try { LC = await (await fetch('/admin/lessons.json')).json(); } catch { LC = {}; }
+}
+
+/** 課程 id（含 #L2／#L3／#步數）對到那一版的題目；對不到回 null */
+function lsContent(lid) {
+  const [base, tag] = lid.split('#');
+  const e = LC?.[base];
+  if (!e) return null;
+  if (tag === 'L2' || tag === 'L3') return e[tag] ?? e.all ?? null;
+  if (tag) return e.all ?? [e.L2, e.L3].find(x => x && String(x.n) === tag) ?? null;
+  return e.all ?? null;
+}
+
+// id 後面的 #L2／#L3／#7 是內容版本（見 functions 的 countLessons）：同一堂課初級和進階內容不同，分開畫漏斗。
+// 沒有 # 的是 2026-12-05 以前的舊資料，兩階疊在一起，「上完」和中間的步數會互相混到
+function lsLabel(id) {
+  const [base, tag] = id.split('#');
+  const name = LC?.[base]?.title ?? base;
+  if (!tag) return `${name}（舊資料・兩階混算）`;
+  return `${name}・${tag === 'L2' ? '初級' : tag === 'L3' ? '進階' : `${tag} 步`}`;
+}
+
 async function loadLessons() {
+  if (!LC) await loadLessonContent();
   try {
     const snap = await getDocs(query(collection(db, 'lessonStats'), where('date', '>=', taipeiDay(lsDays - 1))));
     lsData = snap.docs.map(d => d.data());
@@ -1123,13 +1180,6 @@ function renderLessons() {
   }
   const list = [...lessons.values()].map(l => ({ ...l, start: l.steps[0] ?? 0, done: l.steps[l.total] ?? 0 }))
     .filter(l => l.total).sort((a, b) => b.start - a.start);
-  // id 後面的 #L2／#L3／#7 是內容版本（見 functions 的 countLessons）：同一堂課初級和進階內容不同，分開畫漏斗。
-  // 沒有 # 的是 2026-12-05 以前的舊資料，兩階疊在一起，「上完」和中間的步數會互相混到
-  const lsLabel = id => {
-    const [base, tag] = id.split('#');
-    if (!tag) return `${base}（舊資料・兩階混算）`;
-    return `${base}・${tag === 'L2' ? '初級' : tag === 'L3' ? '進階' : `${tag} 步`}`;
-  };
 
   let start = 0, done = 0, worst = null;
   for (const l of list) {
@@ -1152,9 +1202,11 @@ function renderLessons() {
     const rows = Array.from({ length: l.total + 1 }, (_, i) => {
       const n = l.steps[i] ?? 0, prev = i ? (l.steps[i - 1] ?? 0) : n;
       const drop = i && prev > n ? ` <span class="err">−${num(prev - n)}</span>` : '';
+      const qt = lsContent(l.id)?.qs?.[i];
       const label = i === l.total ? '上完' : `第 ${i + 1} 步・${l.kind[i] === 'choice' ? '題目' : l.kind[i] === 'learn' ? '講解' : '?'}`;
+      const labelHtml = qt ? `<span title="${esc(qt.q)}">${label}</span>` : label;
       const w = l.wrong[i] ? ` <span class="faint">答錯 ${num(l.wrong[i])}</span>` : '';
-      return `<div class="bar ls"><span>${label}</span>
+      return `<div class="bar ls"><span>${labelHtml}</span>
         <span class="track"><span class="fill" style="display:block;width:${(n / max * 100).toFixed(1)}%"></span></span>
         <span class="v">${num(n)}${drop}${w}</span></div>`;
     }).join('');
@@ -1165,9 +1217,91 @@ function renderLessons() {
 
   const fbList = [...fb.entries()].map(([id, r]) => ({ id, ...r, all: r.easy + r.right + r.hard + r.lost })).sort((a, b) => b.all - a.all);
   const cell = (n, all) => n ? `${num(n)} <span class="faint">${pct(n, all)}</span>` : '<span class="faint">0</span>';
-  $('lsFeedback').innerHTML = fbList.length ? fbList.map(r => `<tr><td>${esc(r.id)}</td>
+  $('lsFeedback').innerHTML = fbList.length ? fbList.map(r => `<tr><td>${esc(LC?.[r.id]?.title ?? r.id)}</td>
     <td>${cell(r.easy, r.all)}</td><td>${cell(r.right, r.all)}</td><td>${cell(r.hard, r.all)}</td><td>${cell(r.lost, r.all)}</td><td>${num(r.all)}</td></tr>`).join('')
     : '<tr><td colspan="6" class="faint">還沒有人回答</td></tr>';
+
+  renderResults(fb);
+  renderWrongQs();
+}
+
+/** 「成績」：每堂課第一次就答對的比例、平均時間。由難到易排 */
+function renderResults(fb) {
+  const first = $('lsFirst').checked;
+  const rows = new Map();
+  for (const x of lsData) {
+    for (const [k, v] of Object.entries(x.r ?? {})) {
+      const [id, f] = k.split('｜');
+      const r = rows.get(id) ?? { id, n: 0, q: 0, ok: 0, sec: 0, again: 0, fn: 0, fq: 0, fok: 0 };
+      r[f] = (r[f] ?? 0) + v; rows.set(id, r);
+    }
+  }
+  const list = [...rows.values()]
+    .map(r => first ? { ...r, n: r.fn, q: r.fq, ok: r.fok, again: 0 } : r)
+    .filter(r => r.n > 0)
+    .sort((a, b) => (a.q ? a.ok / a.q : 1) - (b.q ? b.ok / b.q : 1) || b.n - a.n);
+  const acc = r => {
+    if (!r.q) return '<span class="faint">沒有題目</span>';
+    const p = r.ok / r.q;
+    const cls = p < 0.6 ? 'err' : p > 0.95 ? 'faint' : '';
+    return `<span class="${cls}">${Math.round(p * 100)}%</span> <span class="faint">${num(r.ok)}／${num(r.q)}</span>`;
+  };
+  // 回饋記在不分版的課程 id 上（LessonFeedback 不帶程度），兩階共用一份
+  const fbCell = id => {
+    const f = fb.get(id.split('#')[0]);
+    if (!f) return '<span class="faint">—</span>';
+    return `${f.easy}／${f.right}／${f.hard}／<span class="${f.lost ? 'err' : ''}">${f.lost}</span>`;
+  };
+  const mmss = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+  $('lsResults').innerHTML = list.length ? list.map(r => `<tr>
+      <td style="text-align:left">${esc(lsLabel(r.id))}</td>
+      <td>${num(r.n)}</td><td>${acc(r)}</td>
+      <td>${r.sec ? mmss(r.sec / r.n) : '<span class="faint">—</span>'}</td>
+      <td>${first ? '<span class="faint">—</span>' : r.again ? `${num(r.again)} <span class="faint">${pct(r.again, r.n)}</span>` : '<span class="faint">0</span>'}</td>
+      <td>${fbCell(r.id)}</td></tr>`).join('')
+    : '<tr><td colspan="6" class="faint">這段期間還沒有成績（要等使用者更新到 2026-12-07 之後的版本）</td></tr>';
+}
+
+/** 「錯題」：錯誤率最高的題目，附題目原文和大家選了哪個錯的 */
+function renderWrongQs() {
+  const reach = new Map(), wrong = new Map(), picks = new Map();
+  const bump = (m, k, v) => m.set(k, (m.get(k) ?? 0) + v);
+  for (const x of lsData) {
+    for (const [k, v] of Object.entries(x.s ?? {})) bump(reach, k, v);
+    for (const [k, v] of Object.entries(x.w ?? {})) bump(wrong, k, v);
+    for (const [k, v] of Object.entries(x.wo ?? {})) {
+      const [id, i, pick] = k.split('｜');
+      const key = `${id}｜${i}`;
+      const m = picks.get(key) ?? new Map(); bump(m, pick, v); picks.set(key, m);
+    }
+  }
+  const list = [...wrong.entries()].map(([key, w]) => {
+    const [id, i] = key.split('｜');
+    const n = Math.max(reach.get(key) ?? 0, w);
+    return { key, id, i: Number(i), w, n, rate: w / n };
+  })
+    // 只有一兩個人走到的題目，錯一次就是 100%，排在最上面只是雜訊
+    .filter(x => x.n >= 3)
+    .sort((a, b) => b.rate - a.rate || b.w - a.w)
+    .slice(0, 40);
+  $('lsWrongQs').innerHTML = list.length ? list.map(x => {
+    const c = lsContent(x.id)?.qs?.[x.i];
+    const pm = picks.get(x.key);
+    const picked = pm ? [...pm.entries()].sort((a, b) => b[1] - a[1]).map(([o, v]) =>
+      `<li>${esc(c?.opts?.[o] ?? `選項 ${Number(o) + 1}`)} <span class="err">${num(v)} 人</span></li>`).join('') : '';
+    return `<details style="margin:10px 0" ${x.rate >= 0.5 ? 'open' : ''}><summary>
+        <strong>${esc(lsLabel(x.id))}</strong>　第 ${x.i + 1} 步
+        <span class="${x.rate >= 0.5 ? 'err' : ''}">　錯誤率 ${Math.round(x.rate * 100)}%</span>
+        <span class="faint">（${num(x.n)} 人裡 ${num(x.w)} 人第一次答錯）</span></summary>
+      <div style="margin:6px 0 0 14px;font-size:13px;line-height:1.6">
+        ${c ? `<div>${esc(c.line)}</div><div><strong>${esc(c.q)}</strong></div>
+          <div>正解：<span style="color:var(--ai)">${esc(c.opts[c.a] ?? '?')}</span>
+            <span class="faint">　其他：${c.opts.filter((_, j) => j !== c.a).map(esc).join('、')}</span></div>`
+          : '<div class="faint">（題目內容不在對照表：可能是雲端現場產生的課，或對照表沒更新）</div>'}
+        ${picked ? `<div style="margin-top:4px">選錯的選項：</div><ul style="margin:2px 0 0 18px;padding:0">${picked}</ul>`
+          : '<div class="faint" style="margin-top:4px">還沒有「選了哪個」的紀錄（舊版 App 不送）</div>'}
+      </div></details>`;
+  }).join('') : '<p class="faint">這段期間還沒有走到 3 人以上又有人答錯的題目</p>';
 }
 
 // ---------- 趨勢與留存（dailyStats）----------
@@ -1465,7 +1599,7 @@ function renderUserList() {
       <td class="uid link" data-uid="${esc(u.uid)}">${esc(u.uid.slice(0, 10))}…</td>
       <td>${esc(u.name || '—')}</td>
       <td>${u.anon ? '<span class="faint">訪客</span>' : '已綁定'}</td>
-      <td>${num(u.xp)}</td><td>${u.lessons}</td><td>${u.words}</td><td>${u.streak || '—'}</td>
+      <td>${num(u.xp)}</td><td><button type="button" class="link" data-learner="${esc(u.uid)}" title="看這個人上了哪些課、上得怎樣" style="all:unset;cursor:pointer;text-decoration:underline">${u.lessons}</button></td><td>${u.words}</td><td>${u.streak || '—'}</td>
       <td>${u.aiToday ? `${u.aiToday}${u.reportsToday ? `<span class="faint">（析 ${u.reportsToday}）</span>` : ''}` : '<span class="faint">—</span>'}</td>
       <td>${u.aiPeriod ? num(u.aiPeriod) : '<span class="faint">—</span>'}</td>
       <td>${remCell(u.rem)}</td>
@@ -1515,6 +1649,58 @@ for (const b of document.querySelectorAll('[data-ulist]')) {
   };
 }
 $('ulSearch').addEventListener('input', renderUserList);
+
+/**
+ * 單一學生的學習歷程（後端 adminLearner）：上了哪些課、哪天、第一次答對幾題、花多久、還有哪些錯題。
+ * 走後端是因為 users 規則只開給本人，見 functions 的 adminLearner
+ */
+document.addEventListener('click', async ev => {
+  const uid = ev.target.closest?.('[data-learner]')?.dataset.learner;
+  if (!uid) return;
+  ev.preventDefault();
+  const box = $('learner');
+  box.classList.remove('hide');
+  box.innerHTML = `<p class="faint">讀取 ${esc(uid)} 的學習紀錄…</p>`;
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  try {
+    if (!LC) await loadLessonContent();
+    const r = (await httpsCallable(fns, 'adminLearner')({ uid })).data;
+    box.innerHTML = r.found ? learnerHtml(uid, r) : `<p class="faint">${esc(uid)} 沒有學習資料（從沒同步過雲端）</p>`;
+  } catch (e) {
+    box.innerHTML = `<p class="err">讀取失敗：${esc(e?.message ?? e)}（後端 adminLearner 部署了嗎？）</p>`;
+  }
+});
+
+function learnerHtml(uid, r) {
+  const title = id => LC?.[id]?.title ?? id;
+  const lv = v => v === 'L2' ? '初級' : v === 'L3' ? '進階' : '';
+  const mmss = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+  const log = r.lessonLog ?? [];
+  const sumQ = log.reduce((a, x) => a + (x.q || 0), 0), sumOk = log.reduce((a, x) => a + (x.ok || 0), 0);
+  const logged = new Set(log.map(x => x.id));
+  // lessonLog 從 2026-12-07 才開始記，之前上完的只剩 id：分開列，不要假裝它們沒有成績是因為考很爛
+  const older = (r.completed ?? []).filter(id => !id.startsWith('read-') && !logged.has(id));
+  const readings = (r.completed ?? []).filter(id => id.startsWith('read-')).length;
+  const rows = log.map(x => {
+    const p = x.q ? x.ok / x.q : null;
+    return `<tr><td class="faint">${esc(when(x.at))}</td>
+      <td style="text-align:left">${esc(title(x.id))}${x.v ? ` <span class="faint">${lv(x.v)}</span>` : ''}${x.again ? ' <span class="faint">（重上）</span>' : ''}</td>
+      <td>${p == null ? '<span class="faint">沒有題目</span>' : `<span class="${p < 0.6 ? 'err' : ''}">${x.ok}／${x.q}</span>`}</td>
+      <td>${x.sec ? mmss(x.sec) : '—'}</td></tr>`;
+  }).join('');
+  const misses = (r.misses ?? []).map(m => `<li><span class="faint">${esc(title(m.lessonId))}</span>　${esc(m.line)}　<strong>${esc(m.question)}</strong>　→ ${esc(m.answer)}</li>`).join('');
+  return `<div style="border-top:1px solid var(--line, #ddd);padding-top:12px">
+    <div class="ptitle"><h3>${esc(r.name || '（沒有暱稱）')} <span class="faint" style="font-weight:400">${esc(uid)}</span></h3>
+      <button type="button" onclick="this.closest('#learner').classList.add('hide')">收起</button></div>
+    <p class="faint" style="margin:4px 0 10px">${lv(r.level) || '—'}・${num(r.xp)} XP・單字本 ${num(r.words)} 個・上完 ${num(r.completed.length - readings)} 堂課、${num(readings)} 篇讀物・最近兩週學了 ${num((r.days ?? []).length)} 天
+      ${sumQ ? `・有紀錄的 ${log.length} 堂第一次答對 <strong>${pct(sumOk, sumQ)}</strong>` : ''}</p>
+    ${log.length ? `<div class="scroll"><table><thead><tr><th>時間</th><th>課程</th><th>第一次就答對</th><th>花了</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      : '<p class="faint">還沒有逐堂成績（2026-12-07 之後的版本上完課才會記）</p>'}
+    ${older.length ? `<details style="margin-top:10px"><summary>更早上完的 ${older.length} 堂（那時還沒記成績）</summary>
+      <p style="font-size:13px;line-height:1.7">${older.map(id => esc(title(id))).join('、')}</p></details>` : ''}
+    ${misses ? `<details style="margin-top:10px" open><summary>還沒補回來的錯題 ${r.misses.length} 題</summary><ul style="font-size:13px;line-height:1.7;margin:6px 0 0 18px;padding:0">${misses}</ul></details>` : ''}
+  </div>`;
+}
 for (const b of document.querySelectorAll('[data-dmetric]')) {
   b.onclick = () => {
     dmetric = b.dataset.dmetric;
