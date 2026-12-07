@@ -7,6 +7,7 @@ import { T, Button, Card, Pill } from '../ui';
 import SaveButton from '../ui/SaveButton';
 import { GoldRule } from '../ui/brand';
 import { photoFor } from '../ui/images';
+import { collectionOf, collectionMeta } from '../content/curriculum';
 import { useTheme, space, radius, fonts } from '../theme';
 import { useData } from '../state/data';
 import { useLesson } from '../lib/useLesson';
@@ -54,7 +55,9 @@ export default function LessonContentScreen({ route, navigation }: StackProps<'L
   const done = d.progress.completed.includes(lesson.id);
   const resumeStep = d.progress.resume?.lessonId === lesson.id ? d.progress.resume.step : 0;
   const kana = lesson.kind === 'kana';
-  const banner = photoFor(ref.topic?.id ?? 'basics', ref.topic?.cat);
+  // 集合的課用集合自己的照片（和首頁同一份 collectionMeta），不然文法、數字都會掛五十音那張
+  const coll = ref.topic ? undefined : collectionOf(lesson.id);
+  const banner = photoFor(ref.topic?.id ?? (coll ? collectionMeta[coll].photoKey : 'basics'), ref.topic?.cat);
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['bottom']}>

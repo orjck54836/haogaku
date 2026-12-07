@@ -51,10 +51,10 @@ export default function CourseScreen() {
   const bannerW = Dimensions.get('window').width - space.xl * 2 - space.xxl;
 
   /**
-   * 語言基礎卡：四張，依程度顯示其中兩張（見 curriculum 的 foundationIds）。
+   * 語言基礎卡：八張，依程度顯示其中四張（見 curriculum 的 foundationIds）。
    *
    * 文案和照片來自 collectionMeta，集合頁和首頁讀的是同一份。
-   * 底色在這裡決定：同一排的兩張一定一酒紅一深色，不然並排滑過去
+   * 底色在這裡決定：相鄰兩張一定一酒紅一深色，不然並排滑過去
    * 分不出是兩張還是一張。
    */
   const foundations = foundationIds[profile.startLevel].map((id, i) => ({

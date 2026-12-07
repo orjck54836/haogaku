@@ -3,6 +3,10 @@ import { hiraganaLessons, katakanaLessons, dakutenLessons, yoonLessons, rhythmLe
 import { subwayLesson, konbiniLesson, restaurantLesson, hotelLesson } from './scenes';
 import { grammarUnits, GRAMMAR_ID } from './grammar';
 import { onomatoUnits, ONOMATO_ID } from './onomatopoeia';
+import { numberUnits, NUMBERS_ID } from './numbers';
+import { kosoadoUnits, KOSOADO_ID } from './kosoado';
+import { casualUnits, CASUAL_ID } from './casualSpeech';
+import { kanjiTrapUnits, KANJI_TRAPS_ID } from './kanjiTraps';
 import { topics, Topic, CategoryId, categories } from './topics';
 import type { Goal } from '../state/data';
 
@@ -40,32 +44,45 @@ export const keigoTopics = topics.filter(t => t.cat === 'keigo');
 
 export { GRAMMAR_ID, grammarUnits } from './grammar';
 export { ONOMATO_ID, onomatoUnits } from './onomatopoeia';
+export { NUMBERS_ID, numberUnits } from './numbers';
+export { KOSOADO_ID, kosoadoUnits } from './kosoado';
+export { CASUAL_ID, casualUnits } from './casualSpeech';
+export { KANJI_TRAPS_ID, kanjiTrapUnits } from './kanjiTraps';
 
 /**
- * 主題頁最上面那排「語言基礎」卡，依程度換成不同兩張。
+ * 主題頁最上面那排「語言基礎」卡，依程度換成不同的四張。
  *
- * 四張卡不是同時出現：初級看五十音＋基本文法，進階看擬聲擬態語＋敬語。
+ * 八張卡不是同時出現：初級看五十音、基本文法、數字與時間、指示詞與疑問詞；
+ * 進階看擬聲擬態語、敬語、口語縮約、漢字詞陷阱。
  * 理由是**這四件事有先後**——初級的人需要的是把句子拆開來看懂，
  * 擬聲擬態語和敬語對他太早（擬聲擬態語沒有中文對應，敬語要先有敬體才有得比）；
  * 而進階的人再看一次五十音只是佔位置。
+ * 後加的四張照同一個標準分：數字和指示詞是開口第一天就要用的；
+ * 口語縮約要先會原形才有東西可以縮，漢字詞陷阱要聽得懂整句話才會被誤會到。
  *
- * 四張卡的內容全部都還在、沒有被鎖住：切換程度就看得到另外兩張，
- * 直接用網址或既有進度進去也讀得到。這裡決定的只是「現在推薦你看哪兩張」。
+ * 順序就是輪播的順序：原本的兩張在前，已經在上的人位置不會被擠走。
+ *
+ * 八張卡的內容全部都還在、沒有被鎖住：切換程度就看得到另外四張，
+ * 直接用網址或既有進度進去也讀得到。這裡決定的只是「現在推薦你看哪幾張」。
  */
 export const foundationIds: Record<LevelId, string[]> = {
-  L2: [BASICS_ID, GRAMMAR_ID],
-  L3: [ONOMATO_ID, KEIGO_ID],
+  L2: [BASICS_ID, GRAMMAR_ID, NUMBERS_ID, KOSOADO_ID],
+  L3: [ONOMATO_ID, KEIGO_ID, CASUAL_ID, KANJI_TRAPS_ID],
 };
 
-/** 四個集合各自的單元。敬語不在這裡：它底下掛的是主題，不是單元 */
+/** 各集合的單元。敬語不在這裡：它底下掛的是主題，不是單元 */
 export const unitsOf: Record<string, Unit[]> = {
   [BASICS_ID]: basics,
   [GRAMMAR_ID]: grammarUnits,
+  [NUMBERS_ID]: numberUnits,
+  [KOSOADO_ID]: kosoadoUnits,
   [ONOMATO_ID]: onomatoUnits,
+  [CASUAL_ID]: casualUnits,
+  [KANJI_TRAPS_ID]: kanjiTrapUnits,
 };
 
 /**
- * 四個集合的門面資料，主題頁的卡、集合頁的抬頭、首頁的「接著上次」共用一份。
+ * 各集合的門面資料，主題頁的卡、集合頁的抬頭、首頁的「接著上次」共用一份。
  *
  * 以前只有五十音和敬語時，這些字串散在三個畫面裡寫死——首頁甚至把
  * 「基礎」和五十音的照片當成所有非主題課程的預設值。多了兩個集合之後
@@ -96,6 +113,28 @@ export const collectionMeta: Record<string, {
     title: '敬語', caption: 'けいご', photoKey: 'service-keigo',
     desc: `尊敬語、謙讓語、職場與服務業・${keigoTopics.length} 個主題`,
     focus: '敬語不是「更客氣的說法」，而是一套看關係決定語氣的系統。先弄懂三種敬語的分工，再分場合練。',
+  },
+  // 下面四張的照片借用主題照（images.ts），挑的是和內容意象相近、
+  // 而且同一階的輪播裡不和別張重複的
+  [NUMBERS_ID]: {
+    title: '數字與時間', caption: 'すうじ・じかん', photoKey: 'taxfree',
+    desc: '價錢、幾點幾分、日期・6 堂',
+    focus: '價錢、時間、日期每個場景都會出現，難的是那幾個會變音的：さんびゃく、よじ、ついたち。只挑會唸錯的教，不背整張表。',
+  },
+  [KOSOADO_ID]: {
+    title: '指示詞與疑問詞', caption: 'こそあど', photoKey: 'directions',
+    desc: '這個、那個、哪裡、多少錢・4 堂',
+    focus: '中文的「那個」在日文要分成兩種，「這個」也分成能不能接名詞兩種。學完就問得出「這個多少錢」「廁所在哪」。',
+  },
+  [CASUAL_ID]: {
+    title: '口語縮約', caption: 'はなしことば', photoKey: 'line-chat',
+    desc: '〜ちゃう、〜てる、〜なきゃ、〜じゃん・5 堂',
+    focus: '課本教「食べてしまった」，日本人說「食べちゃった」。文法都學過卻聽不懂日劇和朋友的 LINE，多半卡在這一層。',
+  },
+  [KANJI_TRAPS_ID]: {
+    title: '漢字詞陷阱', caption: 'かんじご', photoKey: 'bank',
+    desc: '手紙、勉強、迷惑、微妙・4 堂',
+    focus: '字都認得，意思卻和中文不一樣——而且因為看得懂，連查都不會去查。每個詞都附上中文那個意思在日文該怎麼說。',
   },
 };
 
@@ -151,7 +190,11 @@ export const allLessons: LessonRef[] = [
   // 文法和擬聲擬態語排在五十音後面、主題前面：nextLesson 的「零基礎先推五十音」
   // 靠的是 allLessons 的順序，basics 必須保持在最前面
   ...grammarUnits.flatMap(u => u.lessons.map(lesson => ({ lesson, group: u.title }))),
+  ...numberUnits.flatMap(u => u.lessons.map(lesson => ({ lesson, group: u.title }))),
+  ...kosoadoUnits.flatMap(u => u.lessons.map(lesson => ({ lesson, group: u.title }))),
   ...onomatoUnits.flatMap(u => u.lessons.map(lesson => ({ lesson, group: u.title }))),
+  ...casualUnits.flatMap(u => u.lessons.map(lesson => ({ lesson, group: u.title }))),
+  ...kanjiTrapUnits.flatMap(u => u.lessons.map(lesson => ({ lesson, group: u.title }))),
   ...topics.flatMap(topic => topicLessons(topic).map(lesson => ({ lesson, topic, group: topic.title }))),
 ].map((r, index) => ({ ...r, index }));
 
