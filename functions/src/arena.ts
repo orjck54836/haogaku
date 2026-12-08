@@ -146,12 +146,13 @@ export function publicQuestions(items: Item[]) {
  * 拼字題是拼出來的字串，和例句的答案完全一樣才算對（時間到是 -1）。
  */
 export function grade(items: Item[], picks: Pick[]): number {
-  return items.reduce((n, it, i) => {
-    const p = picks[i];
-    const ok = it.kind === 'fill' ? typeof p === 'string' && p === exampleOf(it.id)?.fill
-      : typeof p === 'number' && it.order[p] === 0;
-    return n + (ok ? 1 : 0);
-  }, 0);
+  return items.reduce((n, it, i) => n + (isCorrect(it, picks[i]) ? 1 : 0), 0);
+}
+
+/** 一題對不對。後台（adminArena）算題型答對率也用這支，對答案的規則只有一份 */
+export function isCorrect(it: Item, p: Pick | undefined): boolean {
+  return it.kind === 'fill' ? typeof p === 'string' && p === exampleOf(it.id)?.fill
+    : typeof p === 'number' && it.order[p] === 0;
 }
 
 export const hasFill = (items: Item[]) => items.some(it => it.kind === 'fill');
@@ -466,6 +467,8 @@ export const battleSweep = onSchedule(
       hidden++;
     }
     const settled = await settleSeason(seasonOf(now) - 1);
+    // 每次跑完記一筆：後台拿它確認排程有在跑。沒有這筆的話，排程停掉要到季末發不出牌才會發現
+    await db().doc('ops/battleSweep').set({ at: now, expired, abandoned, hidden, settled, season: seasonOf(now) });
     console.log(`battleSweep: 過期 ${expired}、放棄 ${abandoned}、退出排行榜 ${hidden}、賽季結算 ${settled}`);
   },
 );

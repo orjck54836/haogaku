@@ -41,7 +41,11 @@ export const isFillTurn = (n: number) => n % 2 === 1;
 const THETA_MIN = 100;
 const THETA_MAX = 16000;
 
-export type PlacementAnswer = { id: string; band: number; correct: boolean; kind?: 'choice' | 'fill' };
+/** given：選擇題選了哪個中文、拼字題拼了什麼（空字串＝按了不認識）。只給後台看，估算用不到 */
+export type PlacementAnswer = { id: string; band: number; correct: boolean; kind?: 'choice' | 'fill'; given?: string };
+
+/** 存進 placementLog 的一題：欄位名縮短，20 題 × 10 次都放在 users 那份文件裡 */
+export type PlacementQ = { id: string; b: number; k: 'c' | 'f'; ok: boolean; g: string };
 
 export type Cefr = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
 

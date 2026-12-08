@@ -93,7 +93,7 @@ export default function PlacementTest({ level, from, onApplyLevel, onClose }: {
     if (!item || picked !== null) return;
     const correct = c === item.choices[0];
     setPicked(c);
-    record(correct, 'choice');
+    record(correct, 'choice', c);
   }
 
   /** 拼字題。given 是空字串代表按了「不知道」 */
@@ -101,12 +101,12 @@ export default function PlacementTest({ level, from, onApplyLevel, onClose }: {
     if (!item || !ex || fillRes) return;
     const correct = given === ex.fill;
     setFillRes({ ok: correct, given });
-    record(correct, 'fill');
+    record(correct, 'fill', given);
   }
 
-  function record(correct: boolean, kind: 'choice' | 'fill') {
+  function record(correct: boolean, kind: 'choice' | 'fill', given: string) {
     if (!item) return;
-    const all = [...answers, { id: item.id, band: item.band, correct, kind }];
+    const all = [...answers, { id: item.id, band: item.band, correct, kind, given }];
     setAnswers(all);
     // 停一下讓他看到正解和漢字，再自動跳下一題：20 題每題都要按「下一題」太拖
     timer.current = setTimeout(() => {
@@ -121,7 +121,8 @@ export default function PlacementTest({ level, from, onApplyLevel, onClose }: {
   function finish(all: PlacementAnswer[]) {
     const vocab = estimateVocab(all);
     const r: PlacementResult = { at: Date.now(), vocab, cefr: cefrOf(vocab).cefr, seen: all.map(a => a.id) };
-    d.savePlacement(r);
+    // 逐題紀錄只給後台看（adminLearner）：哪一帶開始錯、拼字題拼成什麼
+    d.savePlacement(r, all.map(a => ({ id: a.id, b: a.band, k: a.kind === 'fill' ? 'f' : 'c', ok: a.correct, g: (a.given ?? '').slice(0, 20) })), from);
     track('placement_finish', { from, vocab, cefr: r.cefr, right: all.filter(a => a.correct).length });
     setResult(r);
     setPhase('done');

@@ -38,7 +38,7 @@ import { scenarioById } from '../content/scenarios';
 import { PlanId, planById, guestLimits } from '../content/plans';
 import { SavedReport, addReport, trimReports, makeReport, retentionOf, fetchReports, pushReport, dropReport, pruneReports, ChatNote, addChatNote } from '../lib/reports';
 import type { ChatReport } from '../lib/ai';
-import type { PlacementResult } from '../lib/placement';
+import type { PlacementResult, PlacementQ } from '../lib/placement';
 
 /** 上完一堂課的成績。欄位名短：一個人最多存 50 筆，跟著整份 users 文件來回傳 */
 export type LessonResult = {
@@ -161,8 +161,13 @@ export type Progress = {
    * 歷次測驗的詞彙量（新的在前，最多 MAX_PLACEMENT_LOG 筆）。
    * 結果頁拿來講「比上次多了 400 字」：只給一個數字的話，重測看不出自己有在進步
    */
-  placementLog: { at: number; vocab: number }[];
+  placementLog: PlacementLogRow[];
 };
+/**
+ * cefr／from／q 是 2026-12-09 才加的：後台要看每個人每一題怎麼答（adminLearner）。
+ * 舊紀錄只有 at／vocab
+ */
+export type PlacementLogRow = { at: number; vocab: number; cefr?: string; from?: string; q?: PlacementQ[] };
 export const MAX_PLACEMENT_LOG = 10;
 
 export type Word = {
@@ -329,7 +334,7 @@ type DataCtx = Store & {
   /** 日檢測驗答一題。回這次拿到的 XP（只有第一次答對才有） */
   answerJlpt: (qid: string, correct: boolean) => number;
   /** 程度測驗做完。不給 XP：可以無限重測，給了就是刷分 */
-  savePlacement: (r: PlacementResult) => void;
+  savePlacement: (r: PlacementResult, q?: PlacementQ[], from?: string) => void;
   /** 今天簽到＝抽籤。已經簽過回 null（今天的結果在 progress.omikuji） */
   checkin: () => OmikujiDraw | null;
   checkedInToday: boolean;
@@ -980,9 +985,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
       }));
       return gain;
     },
-    savePlacement: r => {
+    savePlacement: (r, q, from) => {
+      const row: PlacementLogRow = { at: r.at, vocab: r.vocab, cefr: r.cefr, ...(from ? { from } : {}), ...(q ? { q } : {}) };
       withProgress(p => ({ ...p, placement: r,
-        placementLog: [{ at: r.at, vocab: r.vocab }, ...p.placementLog].slice(0, MAX_PLACEMENT_LOG) }));
+        placementLog: [row, ...p.placementLog].slice(0, MAX_PLACEMENT_LOG) }));
     },
     resetProgress: () => commit(s => ({ ...s, progress: emptyStore.progress })),
   };

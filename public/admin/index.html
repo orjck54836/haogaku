@@ -245,6 +245,7 @@
     <div class="grp">產品</div>
     <a href="#learning"><svg viewBox="0 0 24 24"><path d="M3 5.5C5.5 4 8.5 4 12 6c3.5-2 6.5-2 9-.5V19c-2.5-1.5-5.5-1.5-9 .5-3.5-2-6.5-2-9-.5z"/><path d="M12 6v13.5"/></svg>學習</a>
     <a href="#lessons"><svg viewBox="0 0 24 24"><path d="M3 4h18l-7 8.5V19l-4 2v-8.5z"/></svg>課程漏斗</a>
+    <a href="#arena"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>測驗與排名賽<span class="badge hide" id="navSweep"></span></a>
     <a href="#features"><svg viewBox="0 0 24 24"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11m0-2.5a1.5 1.5 0 0 1 3 0V11m0-1a1.5 1.5 0 0 1 3 0v4.5a6.5 6.5 0 0 1-6.5 6.5h-.5a6 6 0 0 1-4.8-2.4L4 15.2a1.5 1.5 0 0 1 2.3-1.9L9 16"/></svg>功能使用</a>
     <div class="grp">營運</div>
     <a href="#money"><svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="13" rx="3"/><path d="M2.5 10.5h19M6.5 15h3"/></svg>營收與成本</a>
@@ -331,12 +332,14 @@
                 <button type="button" data-ulist="created" aria-pressed="false">最新註冊</button>
                 <button type="button" data-ulist="last" aria-pressed="false">最近活躍</button>
                 <button type="button" data-ulist="ai" aria-pressed="false">AI 用最多</button>
+                <button type="button" data-ulist="arena" aria-pressed="false">排名賽</button>
               </span>
             </span>
           </div>
           <div class="scroll tall">
             <table>
               <thead><tr><th>使用者</th><th>暱稱</th><th>帳號</th><th>XP</th><th>課程</th><th>單字</th><th>連續</th>
+                <th title="最近一次程度測驗：等級・詞彙量（測過幾次）">程度</th><th title="排名賽：這季勝點・積分・總場數">排名賽</th>
                 <th title="今天扣了幾次 AI 額度（含分析）">今天 AI</th><th id="ulAiHead" title="「營收與成本」選的期間內，各種 AI 呼叫的總次數">期間 AI</th>
                 <th>提醒</th><th>註冊</th><th>最後活躍</th></tr></thead>
               <tbody id="userList"></tbody>
@@ -466,6 +469,62 @@
           <div class="panel"><h3>最多人完成的課</h3><div id="topLessons" class="bars"></div></div>
           <div class="panel"><h3>最多人讀完的讀物</h3><div id="topReadings" class="bars"></div></div>
         </div>
+      </div>
+    </section>
+
+    <!-- ======================= 測驗與排名賽 ======================= -->
+    <section class="page" data-page="arena">
+      <div class="ph"><div><h2>測驗與排名賽</h2><p class="lede">程度測驗測了誰、測到哪；排名賽打了幾場、賽季排名、拼字題難不難。不含內部帳號。</p></div></div>
+      <div class="kpis k6">
+        <div class="panel kpi"><div class="label">測過程度</div><div class="value" id="aTested">—</div><div class="note" id="aTestedNote"></div></div>
+        <div class="panel kpi"><div class="label">7 天內測過</div><div class="value" id="aTested7">—</div><div class="note" id="aTested7Note"></div></div>
+        <div class="panel kpi"><div class="label">打過排名賽</div><div class="value" id="aPlayers">—</div><div class="note" id="aPlayersNote"></div></div>
+        <div class="panel kpi"><div class="label">近 30 天對戰</div><div class="value" id="aBattles">—</div><div class="note" id="aBattlesNote"></div></div>
+        <div class="panel kpi"><div class="label">拼字題答對率</div><div class="value" id="aFill">—</div><div class="note" id="aFillNote"></div></div>
+        <div class="panel kpi"><div class="label">每日排程</div><div class="value" id="aSweep">—</div><div class="note" id="aSweepNote"></div></div>
+      </div>
+      <div class="tabs" role="tablist" data-tabs="ar">
+        <button type="button" role="tab" data-tab="pl" aria-selected="true">程度測驗</button>
+        <button type="button" role="tab" data-tab="bt" aria-selected="false">排名賽</button>
+        <button type="button" role="tab" data-tab="ss" aria-selected="false">賽季</button>
+      </div>
+      <div data-group="ar" data-pane="pl">
+        <div class="grid2">
+          <div class="panel"><h3>最近一次測出的等級</h3><div id="aCefr" class="bars"></div></div>
+          <div class="panel"><h3>從哪個入口開始測（近 30 天）</h3><div id="aFrom" class="bars"></div>
+            <details class="help"><summary>入口代號</summary><p>jlpt＝日檢專區、profile＝我的、onboarding＝新手設定、home＝首頁卡、topics＝主題頁。
+              數字是「按了開始」的次數，測完的在下面那張表。</p></details></div>
+        </div>
+        <div class="panel">
+          <div class="ptitle"><h3>每天開始／測完（近 30 天）</h3><span class="faint" id="aPlDropNote"></span></div>
+          <div class="scroll"><table><thead><tr><th>日期</th><th>開始</th><th>測完</th><th>測完率</th><th>按了「改成建議程度」</th></tr></thead><tbody id="aPlDays"></tbody></table></div>
+        </div>
+        <div class="panel">
+          <div class="ptitle"><h3>每一帶的答對率</h3><span class="faint" id="aBandNote"></span></div>
+          <div class="scroll"><table><thead><tr><th>帶（1 最常用）</th><th>選擇題</th><th>答對</th><th>拼字題</th><th>答對</th></tr></thead><tbody id="aBands"></tbody></table></div>
+          <details class="help"><summary>怎麼看</summary><p>樓梯法會把每個人帶到「剛好答不出來」的那一帶，所以整體答對率在五成上下是正常的。
+            要看的是同一帶裡拼字題和選擇題差多少：拼字題低很多的那幾帶，例句可能太難或干擾字太像。
+            只算 2026-12-09 之後的版本測的（那之前沒有逐題紀錄）。</p></details>
+        </div>
+      </div>
+      <div data-group="ar" data-pane="bt" class="hide">
+        <div class="grid2">
+          <div class="panel"><h3>近 30 天對戰的狀態</h3><div id="aStatus" class="bars"></div>
+            <details class="help"><summary>狀態的意思</summary><p>結算＝雙方都答完；等應戰＝發起的人答完了、對方 3 天內還沒來；
+              過期＝對方沒應戰，不計分；作答中＝發起的人拿到題目還沒交卷；放棄＝拿到題目 24 小時沒交卷。</p></details></div>
+          <div class="panel"><h3>題型答對率（近 30 天結算的場次）</h3><div id="aKinds" class="bars"></div></div>
+        </div>
+        <div class="panel">
+          <h3>每天的對戰</h3>
+          <div class="scroll"><table><thead><tr><th>日期（發起）</th><th>發起</th><th>已結算</th><th>過期沒應戰</th><th>應戰率</th></tr></thead><tbody id="aDays"></tbody></table></div>
+        </div>
+      </div>
+      <div data-group="ar" data-pane="ss" class="hide">
+        <div class="panel">
+          <div class="ptitle"><h3 id="aSeasonTitle">本季排名</h3><span class="faint">勝點 → 下剋上 → 勝場；打滿 3 場才進正式排名</span></div>
+          <div class="scroll"><table><thead><tr><th>#</th><th>使用者</th><th>勝點</th><th>勝／負／平</th><th>下剋上</th><th>積分</th></tr></thead><tbody id="aStand"></tbody></table></div>
+        </div>
+        <div class="panel"><h3>歷屆得牌</h3><div id="aSeasons"></div></div>
       </div>
     </section>
 
@@ -1538,6 +1597,7 @@ function renderStats() {
   renderUserList();
   renderDaily();   // 矩陣的暱稱來自這份統計，成本先載完的話要補畫一次
   renderReminders(stats.reminders);
+  renderArena();
 
   // 付費
   $('pPaid').textContent = num(p.prod);
@@ -1591,6 +1651,7 @@ function renderUserList() {
       created: (a, b) => b.created - a.created,
       last: (a, b) => b.last - a.last,
       ai: (a, b) => b.aiPeriod - a.aiPeriod || (b.aiToday ?? 0) - (a.aiToday ?? 0),
+      arena: (a, b) => (b.arena?.sp ?? -1) - (a.arena?.sp ?? -1) || (b.arena?.games ?? 0) - (a.arena?.games ?? 0),
     }[ulist]);
   $('ulCount').textContent = q ? `${list.length}／${all.length} 人` : `共 ${all.length} 人`;
   $('ulTabN').textContent = all.length;
@@ -1600,12 +1661,14 @@ function renderUserList() {
       <td>${esc(u.name || '—')}</td>
       <td>${u.anon ? '<span class="faint">訪客</span>' : '已綁定'}</td>
       <td>${num(u.xp)}</td><td><button type="button" class="link" data-learner="${esc(u.uid)}" title="看這個人上了哪些課、上得怎樣" style="all:unset;cursor:pointer;text-decoration:underline">${u.lessons}</button></td><td>${u.words}</td><td>${u.streak || '—'}</td>
+      <td>${u.cefr ? `<button type="button" data-learner="${esc(u.uid)}" title="測於 ${esc(when(u.placedAt))}，點開看每一題" style="all:unset;cursor:pointer;text-decoration:underline">${esc(u.cefr)}</button><span class="faint"> ${num(u.vocab)}${u.tests > 1 ? `（${u.tests} 次）` : ''}</span>` : '<span class="faint">未測</span>'}</td>
+      <td>${u.arena ? `<button type="button" data-learner="${esc(u.uid)}" title="這季勝點・積分・總場數，點開看每一場" style="all:unset;cursor:pointer;text-decoration:underline">${u.arena.sp} 點</button><span class="faint"> ${u.arena.rating}・${u.arena.games} 場</span>` : '<span class="faint">—</span>'}</td>
       <td>${u.aiToday ? `${u.aiToday}${u.reportsToday ? `<span class="faint">（析 ${u.reportsToday}）</span>` : ''}` : '<span class="faint">—</span>'}</td>
       <td>${u.aiPeriod ? num(u.aiPeriod) : '<span class="faint">—</span>'}</td>
       <td>${remCell(u.rem)}</td>
       <td class="faint">${u.created ? esc(dayOfMs(u.created)) : '—'}</td>
       <td>${esc(ago(u.last))}</td>
-    </tr>`).join('') : `<tr><td colspan="12" class="faint">${q ? '找不到符合的使用者' : '還沒有使用者'}</td></tr>`;
+    </tr>`).join('') : `<tr><td colspan="14" class="faint">${q ? '找不到符合的使用者' : '還沒有使用者'}</td></tr>`;
 }
 
 /** 使用者清單的「提醒」欄：權限 → 最後一次確定收到。滑過去看細節 */
@@ -1659,6 +1722,8 @@ document.addEventListener('click', async ev => {
   if (!uid) return;
   ev.preventDefault();
   const box = $('learner');
+  // 從「測驗與排名賽」頁點名字：面板在使用者清單底下，先換過去
+  if (!ev.target.closest('[data-page="users"]')) go('users', 'u', 'list');
   box.classList.remove('hide');
   box.innerHTML = `<p class="faint">讀取 ${esc(uid)} 的學習紀錄…</p>`;
   box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -1699,7 +1764,109 @@ function learnerHtml(uid, r) {
     ${older.length ? `<details style="margin-top:10px"><summary>更早上完的 ${older.length} 堂（那時還沒記成績）</summary>
       <p style="font-size:13px;line-height:1.7">${older.map(id => esc(title(id))).join('、')}</p></details>` : ''}
     ${misses ? `<details style="margin-top:10px" open><summary>還沒補回來的錯題 ${r.misses.length} 題</summary><ul style="font-size:13px;line-height:1.7;margin:6px 0 0 18px;padding:0">${misses}</ul></details>` : ''}
+    ${placementHtml(r.placement ?? [])}
+    ${arenaHtml(r.arena)}
   </div>`;
+}
+
+/** 一題的作答：題目（假名）、他答的、正解。拼字題標「拼」 */
+const qRow = q => `<tr><td>${q.k === 'f' ? '<span class="faint">拼</span>' : '<span class="faint">選</span>'}</td>
+  <td style="text-align:left">${esc(q.kana)}</td>
+  <td style="text-align:left" class="${q.ok ? '' : 'err'}">${esc(q.given ?? q.g ?? '') || '<span class="faint">（不認識）</span>'}</td>
+  <td style="text-align:left">${q.ok ? '<span class="faint">✓</span>' : esc(q.answer)}</td></tr>`;
+const qTable = (qs, extra = '') => `<div class="scroll"><table><thead><tr><th>題型</th><th>題目</th><th>他的答案</th><th>正解</th>${extra}</tr></thead><tbody>${qs}</tbody></table></div>`;
+
+function placementHtml(list) {
+  if (!list.length) return '<h4 style="margin:16px 0 6px">程度測驗</h4><p class="faint">還沒測過</p>';
+  const rows = list.map((t, i) => {
+    const ok = t.q.filter(q => q.ok).length;
+    const f = t.q.filter(q => q.k === 'f'), fOk = f.filter(q => q.ok).length;
+    const sum = `${esc(when(t.at))}・${t.cefr ? `<strong>${esc(t.cefr)}</strong> ` : ''}約 ${num(t.vocab)} 字`
+      + (t.from ? `・從 ${esc(t.from)}` : '')
+      + (t.q.length ? `・答對 ${ok}／${t.q.length}（拼字 ${fOk}／${f.length}）` : '<span class="faint">・舊版本，沒有逐題紀錄</span>');
+    return t.q.length
+      ? `<details ${i ? '' : 'open'} style="margin-top:6px"><summary>${sum}</summary>${qTable(t.q.map(q => qRow(q).replace('<td>', `<td class="faint">${q.b}</td><td>`)).join('')).replace('<th>題型</th>', '<th>帶</th><th>題型</th>')}</details>`
+      : `<p style="margin:6px 0">${sum}</p>`;
+  }).join('');
+  return `<h4 style="margin:16px 0 6px">程度測驗（${list.length} 次）</h4>${rows}`;
+}
+
+const OUTCOME = { win: '贏', loss: '輸', draw: '平' };
+const BSTATUS = { done: '結算', open: '等應戰', expired: '過期', pending: '作答中', abandoned: '放棄' };
+function arenaHtml(a) {
+  if (!a || !(a.w + a.l + a.d) && !a.battles.length) return '<h4 style="margin:16px 0 6px">排名賽</h4><p class="faint">還沒打過</p>';
+  const s = a.season;
+  const head = `積分 <strong>${a.rating}</strong>・總戰績 ${a.w} 勝 ${a.l} 敗 ${a.d} 平・連勝 ${a.streak}`
+    + (s ? `・第 ${s.season} 季 ${s.sp} 點（${s.sw} 勝 ${s.sl} 敗 ${s.sd} 平、下剋上 ${s.gek}）` : '')
+    + (a.badges.length ? `・徽章 ${a.badges.map(b => `第 ${b.season} 季第 ${b.place} 名`).join('、')}` : '')
+    + (a.startDay ? `・${esc(a.startDay)} 發起 ${a.starts} 場` : '');
+  const rows = a.battles.map((b, i) => {
+    const res = b.result ? `<strong class="${b.result === 'loss' ? 'err' : ''}">${OUTCOME[b.result]}</strong> ${b.my}：${b.their}` : esc(BSTATUS[b.status] ?? b.status);
+    const extra = b.result ? `・勝點 ${b.sp ?? '—'}・積分 ${b.delta >= 0 ? '+' : ''}${b.delta ?? '—'}${b.gek ? `・<strong>下剋上 ${b.gek} 級</strong>` : ''}` : (b.my != null ? `・他答對 ${b.my}` : '');
+    const sum = `${esc(when(b.at))}・${b.side === 'a' ? '挑戰' : '應戰'} <span class="uid link" data-learner="${esc(b.oppUid)}">${esc(b.opp)}</span>`
+      + `<span class="faint">（${esc(b.myCefr || '未測')} vs ${esc(b.oppCefr || '未測')}）</span>・${res}${extra}`;
+    return b.q.length ? `<details style="margin-top:6px"><summary>${sum}</summary>${qTable(b.q.map(qRow).join(''))}</details>`
+      : `<p style="margin:6px 0">${sum}</p>`;
+  }).join('');
+  return `<h4 style="margin:16px 0 6px">排名賽</h4><p class="faint" style="margin:0 0 6px">${head}</p>${rows || '<p class="faint">最近沒有對戰</p>'}`;
+}
+
+/** 「測驗與排名賽」頁：adminStats 的 placement／arena／featureDays */
+function renderArena() {
+  const pl = stats.placement, ar = stats.arena, fd = stats.featureDays ?? [];
+  if (!pl || !ar) return;
+  const people = stats.learning.docs;
+  $('aTested').textContent = num(pl.tested);
+  $('aTestedNote').textContent = `有學習資料的 ${pct(pl.tested, people)}・重測過 ${pl.retested} 人`;
+  $('aTested7').textContent = num(pl.tested7);
+  $('aPlayers').textContent = num(ar.players);
+  $('aPlayersNote').textContent = `測過程度的 ${pct(ar.players, pl.tested)}・本季 ${ar.standings.length} 人上場`;
+  $('aBattles').textContent = num(ar.battles30);
+  $('aBattlesNote').textContent = `結算 ${ar.status.done ?? 0}・過期 ${ar.status.expired ?? 0}・有拼字題 ${ar.fillBattles} 場`;
+  const k = ar.kinds;
+  $('aFill').textContent = k.fill.n ? pct(k.fill.ok, k.fill.n) : '—';
+  $('aFillNote').textContent = k.fill.n ? `${k.fill.n} 題・選擇題 ${pct(k.choice.ok, k.choice.n)}・不知道／時間到 ${pct(k.fill.blank, k.fill.n)}` : '排名賽還沒有結算過拼字題';
+  // 排程：一天跑一次，超過 26 小時沒動靜就是停了，季末會發不出牌
+  const sw = ar.sweep, stale = !sw || Date.now() - sw.at > 26 * 3600e3;
+  $('aSweep').innerHTML = sw ? `<span class="${stale ? 'err' : ''}">${stale ? '停了？' : '正常'}</span>` : '<span class="faint">沒紀錄</span>';
+  $('aSweepNote').textContent = sw ? `上次 ${when(sw.at)}・清過期 ${sw.expired}・發牌 ${sw.settled}` : '每天 04:00 跑；這版部署後的第一次跑完才會有紀錄';
+  $('navSweep').textContent = '!';
+  $('navSweep').classList.toggle('hide', !(sw && stale));
+
+  bars('aCefr', ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map(c => [c, pl.cefr[c] ?? 0]), { total: pl.tested });
+  const sumOf = (field) => { const m = {}; for (const d of fd) for (const [x, n] of Object.entries(d[field] ?? {})) m[x] = (m[x] ?? 0) + n; return m; };
+  bars('aFrom', Object.entries(sumOf('from')).sort((x, y) => y[1] - x[1]));
+  let st = 0, fin = 0;
+  $('aPlDays').innerHTML = fd.slice().reverse().filter(d => d.e?.placement_start || d.e?.placement_finish).map(d => {
+    const s = d.e.placement_start ?? 0, f = d.e.placement_finish ?? 0;
+    st += s; fin += f;
+    return `<tr><td>${esc(d.date)}</td><td>${s}</td><td>${f}</td><td>${pct(f, s)}</td><td>${d.e.placement_apply ?? 0}</td></tr>`;
+  }).join('') || '<tr><td colspan="5" class="faint">這版部署之後才開始記</td></tr>';
+  $('aPlDropNote').textContent = st ? `30 天合計 ${st} 次開始、${fin} 次測完（${pct(fin, st)}）` : '';
+  const bands = Object.entries(pl.byBand).sort((x, y) => x[0] - y[0]);
+  $('aBandNote').textContent = `${pl.detailedTests} 次有逐題紀錄的測驗`;
+  $('aBands').innerHTML = bands.map(([b, v]) => `<tr><td>${b}</td><td>${v.c}</td><td>${pct(v.cOk, v.c)}</td><td>${v.f}</td><td class="${v.f >= 5 && v.fOk / v.f < v.cOk / Math.max(1, v.c) - 0.3 ? 'err' : ''}">${pct(v.fOk, v.f)}</td></tr>`).join('')
+    || '<tr><td colspan="5" class="faint">還沒有逐題紀錄</td></tr>';
+
+  bars('aStatus', Object.entries(ar.status).sort((x, y) => y[1] - x[1]), { total: ar.battles30, label: x => BSTATUS[x] ?? x });
+  // 沒有結算過的場次時不畫兩條 0%：看起來像大家全錯
+  if (k.choice.n + k.fill.n) bars('aKinds', [['選擇題', k.choice.n ? k.choice.ok / k.choice.n * 100 : 0], ['拼字題', k.fill.n ? k.fill.ok / k.fill.n * 100 : 0]], { fmt: v => `${Math.round(v)}%` });
+  else $('aKinds').innerHTML = '<span class="faint">還沒有結算過的場次</span>';
+  $('aDays').innerHTML = Object.entries(ar.days).sort((x, y) => y[0].localeCompare(x[0])).map(([d, v]) =>
+    `<tr><td>${esc(d)}</td><td>${v.started}</td><td>${v.done}</td><td>${v.expired}</td><td>${pct(v.done, v.done + v.expired)}</td></tr>`).join('')
+    || '<tr><td colspan="5" class="faint">近 30 天沒有對戰</td></tr>';
+
+  $('aSeasonTitle').textContent = `第 ${ar.season} 季排名`;
+  let place = 0, prev = null;
+  $('aStand').innerHTML = ar.standings.map((r, i) => {
+    if (r.sp !== prev) { place++; prev = r.sp; }
+    const games = r.w + r.l + r.d;
+    return `<tr><td>${games >= 3 ? place : '<span class="faint">—</span>'}</td><td><button type="button" data-learner="${esc(r.uid)}" style="all:unset;cursor:pointer;text-decoration:underline">${esc(r.name || r.uid.slice(0, 10))}</button></td>
+      <td><strong>${r.sp}</strong></td><td>${r.w}／${r.l}／${r.d}${games < 3 ? '<span class="faint">（未滿 3 場）</span>' : ''}</td><td>${r.gek || '—'}</td><td class="faint">${r.rating}</td></tr>`;
+  }).join('') || '<tr><td colspan="6" class="faint">這季還沒有人打</td></tr>';
+  $('aSeasons').innerHTML = ar.seasons.length ? ar.seasons.map(x => `<p style="margin:6px 0"><strong>第 ${x.season} 季</strong>
+    <span class="faint">結算於 ${esc(when(x.settledAt))}</span>　${x.top.map(t => `${['', '🥇', '🥈', '🥉'][t.place] ?? t.place} ${esc(t.name)}（${t.sp} 點）`).join('　') || '<span class="faint">沒人打滿 3 場</span>'}</p>`).join('')
+    : '<p class="faint">還沒有結算過的賽季（第 1 季 12/21 04:00 結算）</p>';
 }
 for (const b of document.querySelectorAll('[data-dmetric]')) {
   b.onclick = () => {

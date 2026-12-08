@@ -13,6 +13,9 @@ import { askJSON, chatSchema, chatReplySchema, chatCoachSchema, reportSchema, ex
 import { SCENARIOS, SCENARIO_BY_TITLE, ScenarioDef } from './scenarios';
 // 排名賽（見 arena.ts）。放在獨立檔案：裡面是純函式為主，拆開才能在本機直接試
 export { battleStart, battleSubmit, battleSweep } from './arena';
+import { isCorrect } from './arena';
+import { vocabById, exampleOf } from './vocabBank';
+import { seasonOf } from './arenaRules';
 
 initializeApp();
 const db = getFirestore();
@@ -1152,6 +1155,33 @@ function lessonKey(lesson: string, p: any) {
   return tag ? `${lesson}#${tag}` : lesson;
 }
 
+/**
+ * 程度測驗和排名賽的逐日漏斗，進 `featureStats/{日期}`，後台「程度測驗與排名賽」讀這份。
+ * 「開始了沒測完」只有事件看得到：沒測完的人不會留下任何紀錄（placementLog 只記測完的）。
+ * 排名賽發起和完成在 battles 裡也查得到，這裡另外記是為了和程度測驗放在同一份逐日數字裡看
+ */
+const FEATURE_EVENTS = new Set(['placement_start', 'placement_finish', 'placement_apply',
+  'battle_start', 'battle_accept', 'battle_submit']);
+async function countFeatures(uid: string | undefined, raw: unknown) {
+  if (uid && INTERNAL_UIDS.has(uid)) return;
+  if (!Array.isArray(raw)) return;
+  const clean = (v: unknown) => String(v ?? '?').slice(0, 20).replace(/[.\/\[\]`*~｜]/g, '_').trim() || '?';
+  const body: Record<string, any> = {};
+  const add = (top: string, key: string) => { (body[top] ??= {})[key] = FieldValue.increment(1); };
+  for (const e of raw.slice(0, 20)) {
+    if (!FEATURE_EVENTS.has(e?.name)) continue;
+    add('e', e.name);
+    const p = e.params ?? {};
+    // 從哪個入口進來的：日檢專區、我的、新手設定、首頁卡…入口值不值得留看這個
+    if (e.name === 'placement_start' || e.name === 'placement_finish') add(e.name === 'placement_start' ? 'from' : 'fromDone', clean(p.from));
+    if (e.name === 'placement_finish' && /^(A1|A2|B1|B2|C1|C2)$/.test(String(p.cefr))) add('cefr', String(p.cefr));
+    if (e.name === 'battle_submit' && ['win', 'loss', 'draw'].includes(p.outcome)) add('outcome', p.outcome);
+  }
+  if (!Object.keys(body).length) return;
+  const date = taipeiDate();
+  await db.doc(`featureStats/${date}`).set({ date, ...body }, { merge: true });
+}
+
 async function countLessons(uid: string | undefined, raw: unknown) {
   if (uid && INTERNAL_UIDS.has(uid)) return;
   if (!Array.isArray(raw)) return;
@@ -1227,6 +1257,7 @@ export const track = onCall(
     // 按鈕點擊要先記：它不靠 GA4，GA4 沒設定也要照樣進後台
     await countTaps(uid, req.data?.events).catch(e => console.warn('tapStats failed', e));
     await countLessons(uid, req.data?.events).catch(e => console.warn('lessonStats failed', e));
+    await countFeatures(uid, req.data?.events).catch(e => console.warn('featureStats failed', e));
     if (!id || !secret) return { ok: false, reason: 'not-configured' };   // 還沒設定就當沒這回事
 
     const clientId = str(req.data?.clientId, 64, 'clientId');
@@ -2222,11 +2253,19 @@ export const adminStats = onCall(
     const today = taipeiDate();
     const weekAgo = dayOf(now - 6 * DAY);
     type UserRow = { uid: string; name: string; xp: number; lessons: number; words: number; streak: number;
-      anon: boolean; created: number; last: number; aiToday: number; reportsToday: number };
+      anon: boolean; created: number; last: number; aiToday: number; reportsToday: number;
+      /** 程度測驗：最近一次的等級／詞彙量／時間、測過幾次。沒測過是空字串和 0 */
+      cefr: string; vocab: number; placedAt: number; tests: number;
+      /** 排名賽：積分、這季勝點、總場數。沒打過是 null */
+      arena: { rating: number; sp: number; games: number; season: number } | null };
     const top: UserRow[] = [];
 
     const usersSnap = await db.collection('users').select('profile', 'progress.xp', 'progress.completed',
-      'progress.streak', 'progress.lastDay', 'progress.chats', 'words').get();
+      'progress.streak', 'progress.lastDay', 'progress.chats', 'words', 'progress.placement', 'progress.placementLog').get();
+    // 程度測驗的全站分布，和使用者清單同一趟讀
+    const cefrDist: Record<string, number> = {};
+    const placeRows: { at: number; q: { b: number; k: string; ok: boolean }[] }[] = [];
+    let tested = 0, retested = 0, tested7 = 0;
     for (const d of usersSnap.docs) {
       if (INTERNAL_UIDS.has(d.id)) continue;
       docs++;
@@ -2260,10 +2299,24 @@ export const adminStats = onCall(
       if (alive && streak >= 3) streak3++;
       if (alive) maxStreak = Math.max(maxStreak, streak);
 
+      const pl = g.placement ?? null;
+      const plog: any[] = Array.isArray(g.placementLog) ? g.placementLog : [];
+      const placedAt = Number(pl?.at) || 0;
+      if (placedAt) {
+        tested++;
+        inc(cefrDist, String(pl.cefr ?? '?'));
+        if (plog.length > 1) retested++;
+        if (placedAt >= now - 7 * DAY) tested7++;
+      }
+      // 逐題紀錄是 2026-12-09 之後的版本才有
+      for (const r of plog) if (Array.isArray(r?.q)) placeRows.push({ at: Number(r.at) || 0, q: r.q });
+
       const m = authMeta.get(d.id);
       top.push({
         uid: d.id, name: String(p.nickname ?? '').slice(0, 20), xp, lessons, words, streak: alive ? streak : 0,
         anon: m?.anon ?? true, created: m?.created ?? 0, last: m?.last ?? 0, aiToday: 0, reportsToday: 0,
+        cefr: placedAt ? String(pl.cefr ?? '') : '', vocab: Number(pl?.vocab) || 0, placedAt, tests: plog.length,
+        arena: null,
       });
     }
     // 清單要列**全員**，不是只列有 users 文件的人：打開 App 沒走完引導就離開的訪客
@@ -2272,7 +2325,7 @@ export const adminStats = onCall(
     for (const [uid, m] of authMeta) {
       if (seen.has(uid)) continue;
       top.push({ uid, name: '', xp: 0, lessons: 0, words: 0, streak: 0, anon: m.anon, created: m.created, last: m.last,
-        aiToday: 0, reportsToday: 0 });
+        aiToday: 0, reportsToday: 0, cefr: '', vocab: 0, placedAt: 0, tests: 0, arena: null });
     }
     top.sort((a, b) => b.xp - a.xp);
     const rowOf = new Map(top.map(u => [u.uid, u]));
@@ -2369,6 +2422,19 @@ export const adminStats = onCall(
     }) ?? [];
     const reportsTotal = (await db.collection('contentReports').count().get()).data().count;
 
+    // ---- 程度測驗與排名賽 ----
+    const arena = await adminArena(rowOf, now);
+    // 每一帶、每種題型的答對率：拼字題是不是太難、哪一帶的題目太簡單，看這張
+    const byBand: Record<string, { c: number; cOk: number; f: number; fOk: number }> = {};
+    for (const r of placeRows) for (const q of r.q) {
+      const b = String(Number(q?.b) || 0);
+      byBand[b] ??= { c: 0, cOk: 0, f: 0, fOk: 0 };
+      if (q.k === 'f') { byBand[b].f++; if (q.ok) byBand[b].fOk++; }
+      else { byBand[b].c++; if (q.ok) byBand[b].cOk++; }
+    }
+    const featSnap = await db.collection('featureStats').where('date', '>=', dayOf(now - 29 * DAY)).get();
+    const featureDays = featSnap.docs.map(d => d.data()).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+
     const topN = (m: Record<string, number>, n: number) =>
       Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, n);
 
@@ -2393,6 +2459,9 @@ export const adminStats = onCall(
         unknownDay: remNoDay, days: remDays, windowDays: REM_DAYS,
       },
       reports: { total: reportsTotal, latest: reports },
+      placement: { tested, retested, tested7, cefr: cefrDist, byBand, detailedTests: placeRows.length },
+      arena,
+      featureDays,
     };
   },
 );
@@ -2427,9 +2496,158 @@ export const adminLearner = onCall(
       })),
       words: arr(d.words).length,
       days: arr(p.days),
+      // 程度測驗：每次的結果，2026-12-09 之後的版本另有逐題紀錄（q）
+      placement: arr(p.placementLog).slice(0, 10).map((r: any) => ({
+        at: Number(r?.at) || 0, vocab: Number(r?.vocab) || 0, cefr: String(r?.cefr ?? ''), from: String(r?.from ?? ''),
+        q: arr(r?.q).slice(0, 25).map((q: any) => {
+          const v = vocabById(String(q?.id ?? ''));
+          return { id: String(q?.id ?? ''), b: Number(q?.b) || 0, k: q?.k === 'f' ? 'f' : 'c', ok: q?.ok === true,
+            g: String(q?.g ?? '').slice(0, 20), kana: v?.kana ?? '', answer: q?.k === 'f' ? exampleOf(String(q?.id))?.fill ?? '' : v?.choices[0] ?? '' };
+        }),
+      })),
+      arena: await learnerArena(uid),
     };
   },
 );
+
+/**
+ * 單一學生的排名賽：積分、這季成績、徽章，和最近 20 場每一題怎麼答。
+ * 題目和作答在 battleSecrets（手機讀不到），後端讀出來對過答案才回傳
+ */
+async function learnerArena(uid: string) {
+  const [log, asA, asB] = await Promise.all([
+    db.doc(`arenaLog/${uid}`).get(),
+    // 不加 orderBy：等號＋排序要另建複合索引，一個人一天最多發起 5 場，全讀回來在記憶體排就好
+    db.collection('battles').where('a', '==', uid).get(),
+    db.collection('battles').where('b', '==', uid).get(),
+  ]);
+  const x = log.data();
+  const battles = [...asA.docs, ...asB.docs]
+    .sort((p, q) => (Number(q.get('createdAt')) || 0) - (Number(p.get('createdAt')) || 0)).slice(0, 20);
+  const secrets = battles.length ? await db.getAll(...battles.map(b => db.doc(`battleSecrets/${b.id}`))) : [];
+  const rows = battles.map((b, i) => {
+    const bd = b.data();
+    const side = bd.a === uid ? 'a' : 'b';
+    const other = side === 'a' ? 'b' : 'a';
+    const sd = secrets[i].data();
+    const picks: unknown[] = Array.isArray(sd?.[`${side}Picks`]) ? sd![`${side}Picks`] : [];
+    const items: any[] = Array.isArray(sd?.items) ? sd!.items : [];
+    return {
+      id: b.id, side, at: Number(bd.createdAt) || 0, status: String(bd.status ?? ''),
+      opp: String(bd[`${other}Name`] ?? ''), oppUid: String(bd[other] ?? ''),
+      myCefr: String(bd[`${side}Cefr`] ?? ''), oppCefr: String(bd[`${other}Cefr`] ?? ''),
+      my: bd[`${side}Score`] ?? null, their: bd[`${other}Score`] ?? null,
+      // winner 是 a／b／draw，換成這個人的角度
+      result: bd.status !== 'done' ? '' : bd.winner === 'draw' ? 'draw' : bd.winner === side ? 'win' : 'loss',
+      delta: bd[`${side}Delta`] ?? null, sp: bd[`${side}Sp`] ?? null, gek: bd[`${side}Gek`] ?? 0,
+      q: picks.length ? items.map((it, k) => {
+        const v = vocabById(it.id);
+        const p = picks[k];
+        const fill = it.kind === 'fill';
+        return {
+          k: fill ? 'f' : 'c', ok: isCorrect(it, p as any), kana: v?.kana ?? it.id,
+          answer: fill ? exampleOf(it.id)?.fill ?? '' : v?.choices[0] ?? '',
+          // 時間到是 -1；選擇題換回選了哪個中文
+          given: p === -1 ? '（時間到）' : fill ? String(p ?? '') || '（不知道）'
+            : typeof p === 'number' && Array.isArray(it.order) ? v?.choices[it.order[p]] ?? '' : '',
+        };
+      }) : [],
+    };
+  });
+  return {
+    rating: Number(x?.rating) || 0, w: Number(x?.w) || 0, l: Number(x?.l) || 0, d: Number(x?.d) || 0,
+    streak: Number(x?.streak) || 0, badges: Array.isArray(x?.badges) ? x!.badges : [],
+    season: x ? { season: x.season ?? 0, sp: x.sp ?? 0, sw: x.sw ?? 0, sl: x.sl ?? 0, sd: x.sd ?? 0, gek: x.gek ?? 0 } : null,
+    prev: x?.prev ?? null, startDay: String(x?.startDay ?? ''), starts: Number(x?.starts) || 0,
+    battles: rows,
+  };
+}
+
+/**
+ * 排名賽的全站數字，順便把每人的積分和勝點填進使用者清單。
+ *
+ * 讀 arenaLog（有積分、這季勝點；arena 是公開版、退出排行榜的人不在裡面）、近 30 天的 battles，
+ * 和已完成場次的 battleSecrets（題目與作答，算拼字題和選擇題各自的答對率）。
+ * battleSecrets 一場約 2KB，30 天幾百場還很便宜；場次上千之後改成結算時順手記一份統計
+ */
+async function adminArena(rowOf: Map<string, { arena: any }>, now: number) {
+  const DAY = 86_400_000;
+  const dayOf = (ms: number) => new Date(ms + 8 * 3600_000).toISOString().slice(0, 10);
+  const season = seasonOf(now);
+  const [logs, recent, sweep, seasons] = await Promise.all([
+    db.collection('arenaLog').get(),
+    db.collection('battles').where('createdAt', '>=', now - 30 * DAY).get(),
+    db.doc('ops/battleSweep').get(),
+    db.collection('seasons').get(),
+  ]);
+
+  let players = 0;
+  const standings: { uid: string; name: string; sp: number; w: number; l: number; d: number; gek: number; rating: number }[] = [];
+  for (const d of logs.docs) {
+    if (INTERNAL_UIDS.has(d.id)) continue;
+    const x = d.data();
+    const games = (Number(x.w) || 0) + (Number(x.l) || 0) + (Number(x.d) || 0);
+    if (!games) continue;
+    players++;
+    // 還沒換季的人本欄就是這季；換季後還沒打過的人本欄停在上一季，這季是 0
+    const cur = x.season === season;
+    const row = rowOf.get(d.id);
+    if (row) row.arena = { rating: Number(x.rating) || 0, sp: cur ? Number(x.sp) || 0 : 0, games, season };
+    if (cur && (Number(x.sw) || 0) + (Number(x.sl) || 0) + (Number(x.sd) || 0) > 0) {
+      standings.push({ uid: d.id, name: '', sp: Number(x.sp) || 0, w: Number(x.sw) || 0, l: Number(x.sl) || 0,
+        d: Number(x.sd) || 0, gek: Number(x.gek) || 0, rating: Number(x.rating) || 0 });
+    }
+  }
+  standings.sort((a, b) => b.sp - a.sp || b.gek - a.gek || b.w - a.w || b.rating - a.rating);
+
+  const status: Record<string, number> = {};
+  const days: Record<string, { started: number; done: number; expired: number }> = {};
+  const doneIds: string[] = [];
+  const names = new Map<string, string>();
+  let fillBattles = 0, battles30 = 0;
+  for (const d of recent.docs) {
+    const b = d.data();
+    if (INTERNAL_UIDS.has(b.a) || INTERNAL_UIDS.has(b.b)) continue;
+    battles30++;
+    names.set(b.a, b.aName); names.set(b.b, b.bName);
+    status[b.status] = (status[b.status] ?? 0) + 1;
+    const day = dayOf(Number(b.createdAt) || 0);
+    days[day] ??= { started: 0, done: 0, expired: 0 };
+    days[day].started++;
+    if (b.status === 'done') { days[day].done++; doneIds.push(d.id); }
+    if (b.status === 'expired') days[day].expired++;
+  }
+  for (const s of standings) s.name = String(names.get(s.uid) ?? '').slice(0, 20);
+
+  // 題型答對率：A 和 B 各算一次
+  const kinds = { choice: { n: 0, ok: 0 }, fill: { n: 0, ok: 0, blank: 0 } };
+  const secrets = doneIds.length ? await db.getAll(...doneIds.slice(0, 300).map(id => db.doc(`battleSecrets/${id}`))) : [];
+  for (const sec of secrets) {
+    const x = sec.data();
+    if (!x?.items) continue;
+    if (x.items.some((it: any) => it.kind === 'fill')) fillBattles++;
+    for (const picks of [x.aPicks, x.bPicks]) {
+      if (!Array.isArray(picks)) continue;
+      x.items.forEach((it: any, i: number) => {
+        const ok = isCorrect(it, picks[i]);
+        if (it.kind === 'fill') { kinds.fill.n++; if (ok) kinds.fill.ok++; if (picks[i] === '' || picks[i] === -1) kinds.fill.blank++; }
+        else { kinds.choice.n++; if (ok) kinds.choice.ok++; }
+      });
+    }
+  }
+
+  const sw = sweep.data();
+  return {
+    season, players, standings: standings.slice(0, 30), status, days, kinds, fillBattles,
+    // 和 status 同一個母數（排掉內部帳號），不然上面的總數和下面的分項對不起來
+    battles30,
+    // 排程最後一次跑的時間：超過一天沒更新就是 Cloud Scheduler 那邊停了，季末會發不出牌
+    sweep: sw ? { at: Number(sw.at) || 0, expired: sw.expired ?? 0, abandoned: sw.abandoned ?? 0, settled: sw.settled ?? 0 } : null,
+    seasons: seasons.docs.map(d => d.data()).map(x => ({ season: x.season, settledAt: x.settledAt ?? 0,
+      top: (x.top ?? []).map((t: any) => ({ name: t.name, place: t.place, sp: t.sp })) }))
+      .sort((a, b) => b.season - a.season).slice(0, 6),
+  };
+}
 
 /** 和 firestore.rules 的 costs 同一個條件：admins/{uid} 存在才算管理者 */
 async function requireAdmin(req: CallableRequest) {
