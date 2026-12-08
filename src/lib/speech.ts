@@ -20,6 +20,33 @@ let deviceVoice: string | undefined;
 let deviceVoiceLoaded = false;
 
 /**
+ * 「現在有沒有在出聲」的訊號，給會話頁的ゆい對嘴用。
+ * speakJa 的 Promise 在「開始出聲」時就完成（見下面），拿它判斷不出什麼時候唸完，
+ * 所以另外從播放器的 didJustFinish／手機語音的 onDone 推出來。
+ */
+let speaking = false;
+const speakingListeners = new Set<(on: boolean) => void>();
+let speakingTimer: ReturnType<typeof setTimeout> | null = null;
+/**
+ * `ms` 是保險絲：時間到就當作唸完。
+ * 實測模擬器上 expo-audio 的 didJustFinish 沒有來，嘴巴就一直動下去——
+ * 「唸完了」的事件只要漏一次，畫面就永遠停在說話中，所以不能只靠事件。
+ */
+function setSpeaking(on: boolean, ms?: number) {
+  if (speakingTimer) { clearTimeout(speakingTimer); speakingTimer = null; }
+  if (on && ms) speakingTimer = setTimeout(() => setSpeaking(false), ms);
+  if (speaking === on) return;
+  speaking = on;
+  speakingListeners.forEach(f => f(on));
+}
+/** 還不知道音檔多長時先用字數估：日文語音一秒約 7 個字，多給 1.5 秒緩衝，最多 20 秒 */
+const guessMs = (text: string) => Math.min(20_000, (text.length / 7 / rate) * 1000 + 1500);
+export function onSpeakingChange(f: (on: boolean) => void): () => void {
+  speakingListeners.add(f);
+  return () => { speakingListeners.delete(f); };
+}
+
+/**
  * 設定為「播放」模式：
  * - playsInSilentMode：靜音開關打開也會出聲
  * - allowsRecording: false：語音輸入後把音訊從「錄音模式」切回來，否則聲音會很小或從聽筒出來
@@ -69,7 +96,11 @@ async function speakOnDevice(text: string) {
       deviceVoice = (ja.find(v => v.quality === Speech.VoiceQuality.Enhanced) ?? ja[0])?.identifier;
     } catch { /* 忽略 */ }
   }
-  Speech.speak(text, { language: 'ja-JP', rate, voice: deviceVoice });
+  const my = token;
+  // 只認自己這一次：被下一句打斷時，舊那句的 onStopped 會晚到，不能把新那句的嘴巴關掉
+  const off = () => { if (my === token) setSpeaking(false); };
+  setSpeaking(true, guessMs(text));
+  Speech.speak(text, { language: 'ja-JP', rate, voice: deviceVoice, onDone: off, onStopped: off, onError: off });
 }
 
 /**
@@ -171,8 +202,16 @@ export async function speakJa(raw: string, voice: Voice = 'female'): Promise<voi
     if (uri) {
       const p = createAudioPlayer(uri);
       player = p;
-      p.addListener('playbackStatusUpdate', s => { if (s.didJustFinish) { p.remove(); if (player === p) player = null; } });
+      let timed = false;
+      p.addListener('playbackStatusUpdate', s => {
+        // 播到尾巴也算唸完：didJustFinish 不一定會來（見 setSpeaking）
+        const ended = s.didJustFinish || (s.isLoaded && !s.playing && s.duration > 0 && s.currentTime >= s.duration - 0.05);
+        if (ended) { p.remove(); if (player === p) { player = null; setSpeaking(false); } return; }
+        // 知道真正的長度後，把字數估的保險絲換成實際剩下的時間
+        if (!timed && player === p && s.duration > 0) { timed = true; setSpeaking(true, (s.duration - s.currentTime) * 1000 + 600); }
+      });
       p.play();
+      setSpeaking(true, guessMs(text));
       return;
     }
   } catch (e) {
@@ -197,6 +236,7 @@ export function speakWord(ja: string, kana?: string, voice: Voice = 'female'): P
 }
 
 function stopPlayback() {
+  setSpeaking(false);
   Speech.stop();
   if (player) { try { player.remove(); } catch { /* 忽略 */ } player = null; }
 }

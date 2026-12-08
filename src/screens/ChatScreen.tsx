@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { View, TextInput, FlatList, KeyboardAvoidingView, Platform, Alert, ScrollView, ActivityIndicator } from 'react-native';
+import { View, TextInput, FlatList, KeyboardAvoidingView, Platform, Alert, ScrollView, ActivityIndicator, Keyboard } from 'react-native';
 import { Pressable } from '../ui/Tap';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -10,7 +10,8 @@ import { useData, goalLabel } from '../state/data';
 import { scenarioById } from '../content/scenarios';
 import { aiChatReply, aiCoach, aiReport, warmChat, ChatMsg, ChatReply } from '../lib/ai';
 import { track } from '../lib/analytics';
-import { speakJa, stopSpeech, cacheAudio } from '../lib/speech';
+import { speakJa, stopSpeech, cacheAudio, onSpeakingChange } from '../lib/speech';
+import { ChatStage, avatarFor, AvatarMood } from '../ui/ChatAvatar';
 import { startListening, speechInputAvailable } from '../lib/stt';
 import { StackProps } from '../navigation';
 import { CHAT_XP, rankOf } from '../lib/rank';
@@ -116,6 +117,17 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
   const stopRef = useRef<(() => void) | null>(null);
   const [loadingVoice, setLoadingVoice] = useState<string | null>(null);
   const voice = scenario.voice ?? 'female';
+  const [speaking, setSpeaking] = useState(false);
+  useEffect(() => onSpeakingChange(setSpeaking), []);
+  /** 稱讚／第一句說出口時加一，讓頭像跳一下（見 ui/ChatAvatar 的 cheer） */
+  const [cheer, setCheer] = useState(0);
+  const [keyboard, setKeyboard] = useState(false);
+  useEffect(() => {
+    // iOS 用 will：等鍵盤完全出來才縮，畫面會先被擠一下再彈回來
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboard(true));
+    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboard(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
   /** 自己要跳走（結束並分析）時不要再攔截 */
   const leaving = useRef(false);
   /** 最後一則回覆帶的「下次ゆい要傳的訊息」，離開時才存（見 lib/inbox.ts） */
@@ -205,6 +217,9 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
         if (myId) {
           setBubbles(b => b.map(x => (x.id === myId && x.from === 'me'
             ? { ...x, correction: c.correction, praise: c.praise || undefined } : x)));
+          // 和畫面上「這裡很棒」那張卡同一個條件：沒有假名不稱讚（見 renderItem）
+          const mine = msgs.filter(m => m.role === 'user').pop()?.content ?? '';
+          if (c.praise && hasKana(mine)) setCheer(n => n + 1);
         }
         if (c.followUp) followUp.current = c.followUp;
         // 他已經送出下一句的話，這份提示回應的是上一句，放上去只會對不上
@@ -289,6 +304,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
     // 上一句的第二段可能還沒回來：作廢它，不然它會在等回覆的時候把舊提示放回畫面
     turnSeq.current++; setCoaching(false);
     if (userTurns === 0) track('chat_first_send', { scenario: scenario.id, inbox: !!opener });
+    if (userTurns === 0 && hasKana(msg)) setCheer(n => n + 1);
     try {
       const r = await aiChatReply(scenario, level, nextHistory, learner);
       d.setAiRemaining(r.remaining);
@@ -500,6 +516,16 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
     return lines;
   }, [memory]);
 
+  /**
+   * 頭像現在在做什麼。說話優先：回覆一出來就開始唸，那時 busy 已經結束了；
+   * 但重聽舊的那句時她也在說話，所以不看 busy 看 speaking
+   */
+  const mood: AvatarMood = speaking ? 'talking' : busy ? 'thinking' : listening ? 'listening' : 'idle';
+  const status = mood === 'talking' ? '正在說話…'
+    : mood === 'thinking' ? '正在想怎麼回你…'
+    : mood === 'listening' ? '在聽你說'
+    : history.length && history[history.length - 1].role === 'assistant' ? '換你說了' : '';
+
   // 任務卡放在對話列表最上方，跟著捲動，不會蓋住訊息
   const missionCard = (
     <View style={{ padding: space.md, borderRadius: radius.md, marginBottom: space.lg, borderWidth: 1,
@@ -527,17 +553,16 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['bottom']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? 96 : 0}>
+        <ChatStage who={avatarFor(scenario.role, scenario.voice)} role={scenario.role} mood={mood} cheer={cheer}
+          compact={keyboard} status={status} />
         <FlatList ref={list} data={bubbles} keyExtractor={b => b.id} renderItem={renderItem}
           style={{ flex: 1 }}
           contentContainerStyle={{ padding: space.lg }}
           ListHeaderComponent={missionCard}
           keyboardShouldPersistTaps="handled"
           onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}
-          ListFooterComponent={busy ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <ActivityIndicator size="small" color={t.sub} /><T variant="caption" color={t.sub}>對方正在回覆…</T>
-            </View>
-          ) : nudge ? (
+          // 「對方正在回覆」改由上方的頭像歪頭＋「…」講，這裡不再放一份
+          ListFooterComponent={nudge && !busy ? (
             <View style={{ alignSelf: 'center', maxWidth: '92%', backgroundColor: t.surface2, borderRadius: radius.lg, padding: space.md, flexDirection: 'row', gap: space.sm }}>
               <Ionicons name="leaf-outline" size={16} color={t.sub} style={{ marginTop: 1 }} />
               <View style={{ flex: 1 }}>
