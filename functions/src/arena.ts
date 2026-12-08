@@ -2,7 +2,7 @@ import { onCall, HttpsError, CallableRequest } from 'firebase-functions/v2/https
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { getFirestore, Firestore, Transaction } from 'firebase-admin/firestore';
 import { randomBytes } from 'crypto';
-import { vocabById, pickFromBand } from './vocabBank';
+import { vocabById, pickFromBand, exampleOf, makeTiles } from './vocabBank';
 import {
   effectiveGap, seasonPoints, gekokujoOf, seasonOf, SEASON_MIN_GAMES, MEDALS, densePlaces, Badge, Outcome as SideOutcome,
 } from './arenaRules';
@@ -78,7 +78,20 @@ function requireUid(req: CallableRequest) {
 
 // ---------- 純函式 ----------
 
-export type Item = { id: string; order: number[] };
+/**
+ * 一題。kind 'fill' 是挖空拼字題：tiles 是打亂的假名格子（雙方看到同一份），
+ * 答案是格子拼出來的字串；沒有 kind 的是四選一，order 是選項順序。
+ */
+export type Item = { id: string; order: number[]; kind?: 'fill'; tiles?: string[] };
+
+/** 一場幾題是拼字題 */
+export const FILL_PER_BATTLE = 5;
+/**
+ * 拼字題要新版手機才畫得出來（startBattle／應戰時帶 v: 2）。
+ * 發起的人是舊版 → 這場全部出選擇題；應戰的人是舊版 → 請他重開 App 更新。
+ * 不把拼字題退化成選擇題給舊版：同一場一個人拼、一個人選，難度不一樣。
+ */
+export const FILL_CLIENT = 2;
 
 function shuffle<X>(xs: X[]): X[] {
   const a = [...xs];
@@ -94,12 +107,16 @@ function shuffle<X>(xs: X[]): X[] {
  * 意思相近的字一場只出一個；`avoid` 是**雙方**最近幾場看過的字，優先不出：
  * 同一套題兩個人都要答，只避開發起的人，對方可能才剛考過同一批。
  */
-export function pickItems(avoid: Set<string> = new Set(), rand = Math.random): Item[] {
+export function pickItems(avoid: Set<string> = new Set(), rand = Math.random, fills = FILL_PER_BATTLE): Item[] {
   const used = new Set<string>();
-  return BAND_PLAN.map(b => {
+  // 哪幾題是拼字題：隨機挑位置，不固定單雙號——固定的話一看就知道下一題要拼
+  const slots = new Set(shuffle(BAND_PLAN.map((_, i) => i)).slice(0, fills));
+  return BAND_PLAN.map((b, i) => {
     const v = pickFromBand(b, used, avoid, rand)!;
     used.add(v.id);
-    return { id: v.id, order: shuffle([0, 1, 2, 3]) };
+    const ex = slots.has(i) ? exampleOf(v.id) : null;
+    return ex ? { id: v.id, order: [0, 1, 2, 3], kind: 'fill' as const, tiles: makeTiles(ex.fill, rand) }
+      : { id: v.id, order: shuffle([0, 1, 2, 3]) };
   });
 }
 
@@ -112,14 +129,29 @@ export const addSeen = (seen: string[] | undefined, items: Item[]) =>
 export function publicQuestions(items: Item[]) {
   return items.map(it => {
     const v = vocabById(it.id)!;
+    if (it.kind === 'fill') {
+      const ex = exampleOf(it.id)!;
+      // 不給 kana 和選項：kana 幾乎就是答案
+      return { id: it.id, kind: 'fill' as const, sentence: ex.sentence, zh: ex.zh, tiles: it.tiles!, len: Array.from(ex.fill).length };
+    }
     return { id: it.id, kana: v.kana, choices: it.order.map(i => v.choices[i]) };
   });
 }
 
-/** picks[i] 是第 i 題選了畫面上第幾個（-1 是時間到）。order[pick] === 0 就是正解 */
-export function grade(items: Item[], picks: number[]): number {
-  return items.reduce((n, it, i) => n + (it.order[picks[i]] === 0 ? 1 : 0), 0);
+/**
+ * picks[i]：選擇題是選了畫面上第幾個（-1 是時間到），order[pick] === 0 就是正解；
+ * 拼字題是拼出來的字串，和例句的答案完全一樣才算對（時間到是 -1）。
+ */
+export function grade(items: Item[], picks: Pick[]): number {
+  return items.reduce((n, it, i) => {
+    const p = picks[i];
+    const ok = it.kind === 'fill' ? typeof p === 'string' && p === exampleOf(it.id)?.fill
+      : typeof p === 'number' && it.order[p] === 0;
+    return n + (ok ? 1 : 0);
+  }, 0);
 }
+
+export const hasFill = (items: Item[]) => items.some(it => it.kind === 'fill');
 
 export type Outcome = 'a' | 'b' | 'draw';
 
@@ -136,9 +168,13 @@ export function eloDelta(ra: number, rb: number, outcome: Outcome): number {
   return Math.round(ELO_K * (actual - expected));
 }
 
-function parsePicks(v: unknown): number[] {
+export type Pick = number | string;
+
+function parsePicks(v: unknown): Pick[] {
   if (!Array.isArray(v) || v.length !== QUESTIONS) throw new HttpsError('invalid-argument', '作答格式不對');
-  return v.map(x => (Number.isInteger(x) && x >= -1 && x <= 3 ? (x as number) : -1));
+  // 字串只收平假名、最多 20 個字：拼字題的答案不會超過這個，其他的是亂送的
+  return v.map(x => (Number.isInteger(x) && x >= -1 && x <= 3 ? (x as number)
+    : typeof x === 'string' && /^[\u3041-\u3096ー]{1,20}$/.test(x) ? x : -1));
 }
 
 // ---------- 資料 ----------
@@ -227,6 +263,8 @@ export const battleStart = onCall(opts, async req => {
   const uid = requireUid(req);
   const id = typeof req.data?.id === 'string' ? req.data.id : '';
   const now = Date.now();
+  // 新版手機會帶 v；舊版沒有拼字題的畫面（見 FILL_CLIENT）
+  const canFill = Number(req.data?.v ?? 0) >= FILL_CLIENT;
 
   if (id) {
     return db().runTransaction(async tx => {
@@ -242,6 +280,10 @@ export const battleStart = onCall(opts, async req => {
         if (bd.status !== 'open') throw new HttpsError('failed-precondition', bd.status === 'done' ? '這場已經結束了' : '這場挑戰已經過期');
         if (now > bd.expiresAt) throw new HttpsError('failed-precondition', '這場挑戰已經過期');
         if (sd.bPicks) throw new HttpsError('failed-precondition', '你已經答完這場了');
+        // 在計時開始前擋：開始了才擋的話，他更新完回來已經被扣掉時間
+        if (hasFill(sd.items) && !canFill) {
+          throw new HttpsError('failed-precondition', '這場有新的拼字題，請把 App 完全關掉再打開，更新後就能應戰');
+        }
         if (!sd.bStart) tx.update(sref, { bStart: now });
       }
       const started = side === 'a' ? sd.aStart : (sd.bStart ?? now);
@@ -275,7 +317,7 @@ export const battleStart = onCall(opts, async req => {
   if (starts >= DAILY_STARTS) throw new HttpsError('resource-exhausted', `今天已經發起 ${DAILY_STARTS} 場了，明天再來`);
 
   const bid = randomBytes(10).toString('hex');
-  const items = pickItems(new Set([...log.seen, ...readLog(oppLogSnap.data()).seen]));
+  const items = pickItems(new Set([...log.seen, ...readLog(oppLogSnap.data()).seen]), Math.random, canFill ? FILL_PER_BATTLE : 0);
   const md = me.data()!, td = them.data()!;
   const batch = db().batch();
   batch.set(db().doc(`battles/${bid}`), {

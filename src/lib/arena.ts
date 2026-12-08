@@ -14,10 +14,19 @@ export * from '../content/arenaRules';
 import { Badge, seasonOf } from '../content/arenaRules';
 
 export const START_RATING = 1000;
-/** 每題幾秒。後端的交卷期限（5 分鐘）是照 10 題 × 這個數字再留餘裕訂的，兩邊要一起改 */
+/**
+ * 每題幾秒。後端的交卷期限是 5 分鐘：選擇題 5 × 12 ＋ 拼字題 5 × 30 = 210 秒，再留餘裕。
+ * 改這兩個數字要對一下後端的 PLAY_MS。
+ */
 export const SECONDS_PER_Q = 12;
+/** 拼字題要看句子、一格格點，比選擇題慢得多 */
+export const SECONDS_PER_FILL = 30;
+/** 這版手機看得懂拼字題。後端看到這個數字才會出拼字題（見 functions/src/arena.ts 的 FILL_CLIENT） */
+const CLIENT_V = 2;
 
-export type BattleQuestion = { id: string; kana: string; choices: string[] };
+export type BattleQuestion =
+  | { id: string; kind?: undefined; kana: string; choices: string[] }
+  | { id: string; kind: 'fill'; sentence: string; zh: string; tiles: string[]; len: number };
 export type StartResult = { id: string; questions: BattleQuestion[]; deadline: number };
 export type SubmitResult = {
   side: 'a' | 'b'; score: number; ms: number;
@@ -85,11 +94,12 @@ export function battleError(e: any): string {
 }
 
 export async function startBattle(arg: { opponent: string } | { id: string }): Promise<StartResult> {
-  const r = await httpsCallable(functions, 'battleStart')(arg);
+  const r = await httpsCallable(functions, 'battleStart')({ ...arg, v: CLIENT_V });
   return r.data as StartResult;
 }
 
-export async function submitBattle(id: string, picks: number[]): Promise<SubmitResult> {
+/** picks：選擇題是選了第幾個、拼字題是拼出來的字串，時間到一律 -1 */
+export async function submitBattle(id: string, picks: (number | string)[]): Promise<SubmitResult> {
   const r = await httpsCallable(functions, 'battleSubmit')({ id, picks });
   return r.data as SubmitResult;
 }

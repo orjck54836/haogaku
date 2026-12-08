@@ -14,7 +14,8 @@ import type { LevelId } from '../content/types';
  *
  * 假設認得一個字的機率隨它的常用度名次 r 下降：P(認得) = 1 / (1 + (r/θ)^K)，
  * θ 就是「認得一半」的那個名次。答對的機率再加上猜中的部分（答不出來的人
- * 大多按「不認識」，所以猜中率給得比 1/4 低）。在格點上找讓 20 個作答最可能出現的 θ。
+ * 大多按「不認識」，所以猜中率給得比 1/4 低）。拼字題另有一組參數（FILL_HIT／FILL_GUESS）：
+ * 猜中率幾乎是 0，但認得的字也不一定拼得出來。在格點上找讓 20 個作答最可能出現的 θ。
  * 詞彙量是這條曲線底下的面積：θ × (π/K) / sin(π/K)。
  *
  * 用模型而不是「每帶答對率 × 帶寬」加總：樓梯法每帶只考到兩三題甚至沒考，
@@ -26,10 +27,21 @@ export const PLACEMENT_QUESTIONS = 20;
 const K = 2.5;
 /** 答不出來還答對的機率。有「不認識」可以按，亂猜的人比四選一的 1/4 少 */
 const GUESS = 0.15;
+/**
+ * 挖空拼字題：認得這個字的人，看著例句和翻譯拼得出來的機率。
+ * 「認得」（看到會選意思）比「想得起來」容易，所以不是 1——當成 1 的話，
+ * 拼不出來就被當作不認得，詞彙量會被拼字題拉低。
+ */
+const FILL_HIT = 0.85;
+/** 不認得還拼對的機率：格子數固定、只有幾個干擾字，但要整串排對，幾乎猜不中 */
+const FILL_GUESS = 0.03;
+
+/** 第幾題（0 起算）是拼字題：一題選、一題拼，一半一半 */
+export const isFillTurn = (n: number) => n % 2 === 1;
 const THETA_MIN = 100;
 const THETA_MAX = 16000;
 
-export type PlacementAnswer = { id: string; band: number; correct: boolean };
+export type PlacementAnswer = { id: string; band: number; correct: boolean; kind?: 'choice' | 'fill' };
 
 export type Cefr = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
 
@@ -76,7 +88,7 @@ export function estimateTheta(answers: PlacementAnswer[]): number {
     let ll = 0;
     for (const a of answers) {
       const k = known(BAND_RANK[a.band], theta);
-      const p = k + (1 - k) * GUESS;
+      const p = a.kind === 'fill' ? k * FILL_HIT + (1 - k) * FILL_GUESS : k + (1 - k) * GUESS;
       ll += Math.log(a.correct ? p : 1 - p);
     }
     if (ll > bestLL) { bestLL = ll; best = theta; }

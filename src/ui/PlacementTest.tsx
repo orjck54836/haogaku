@@ -7,9 +7,10 @@ import { useTheme, space, radius, fonts } from '../theme';
 import { useData } from '../state/data';
 import { track } from '../lib/analytics';
 import { LevelId } from '../content/types';
-import { VocabItem } from '../content/vocabBank';
+import { VocabItem, exampleOf, makeTiles } from '../content/vocabBank';
+import FillBlank from './FillBlank';
 import {
-  PLACEMENT_QUESTIONS, PlacementAnswer, PlacementResult, startBand, nextBand, pickItem,
+  PLACEMENT_QUESTIONS, PlacementAnswer, PlacementResult, startBand, nextBand, pickItem, isFillTurn,
   estimateVocab, cefrOf, jlptLabel, suggestedLevel, bandSummary, CEFR_FLOOR, retestLabel, RETEST_DAYS,
 } from '../lib/placement';
 import CefrGuide from './CefrGuide';
@@ -51,6 +52,9 @@ export default function PlacementTest({ level, from, onApplyLevel, onClose }: {
   const avoid = useRef(new Set<string>(d.progress.placement?.seen ?? []));
   const [item, setItem] = useState<VocabItem | null>(null);
   const [picked, setPicked] = useState<string | null>(null);   // '' = 不認識
+  /** 這題是不是拼字題（一題選、一題拼） */
+  const [fill, setFill] = useState(false);
+  const [fillRes, setFillRes] = useState<null | { ok: boolean; given: string }>(null);
   const [result, setResult] = useState<PlacementResult | null>(null);
   /** 開始前的上一次結果。存檔之後 progress.placementLog 的第一筆就是這次，要先抓住 */
   const prev = useRef(d.progress.placementLog[0] ?? null);
@@ -59,12 +63,18 @@ export default function PlacementTest({ level, from, onApplyLevel, onClose }: {
 
   // 選項順序跟著題目決定一次：放 render 裡算的話，答完重繪選項會跳位
   const choices = useMemo(() => (item ? shuffle(item.choices) : []), [item]);
+  const ex = item ? exampleOf(item.id) : null;
+  const tiles = useMemo(() => (ex ? makeTiles(ex.fill) : []), [item?.id]);
 
-  function draw(b: number) {
+  /** n：這是第幾題（0 起算），決定題型 */
+  function draw(b: number, n: number) {
     const next = pickItem(b, used.current, avoid.current);
     if (next) used.current.add(next.id);
     setItem(next);
     setPicked(null);
+    setFillRes(null);
+    // 那個字萬一沒有例句就出選擇題，不要讓整個測驗卡住
+    setFill(isFillTurn(n) && !!(next && exampleOf(next.id)));
   }
 
   function begin() {
@@ -75,7 +85,7 @@ export default function PlacementTest({ level, from, onApplyLevel, onClose }: {
     setAnswers([]);
     const b = startBand(level);
     setBand(b);
-    draw(b);
+    draw(b, 0);
     setPhase('quiz');
   }
 
@@ -83,15 +93,29 @@ export default function PlacementTest({ level, from, onApplyLevel, onClose }: {
     if (!item || picked !== null) return;
     const correct = c === item.choices[0];
     setPicked(c);
-    const all = [...answers, { id: item.id, band: item.band, correct }];
+    record(correct, 'choice');
+  }
+
+  /** 拼字題。given 是空字串代表按了「不知道」 */
+  function answerFill(given: string) {
+    if (!item || !ex || fillRes) return;
+    const correct = given === ex.fill;
+    setFillRes({ ok: correct, given });
+    record(correct, 'fill');
+  }
+
+  function record(correct: boolean, kind: 'choice' | 'fill') {
+    if (!item) return;
+    const all = [...answers, { id: item.id, band: item.band, correct, kind }];
     setAnswers(all);
     // 停一下讓他看到正解和漢字，再自動跳下一題：20 題每題都要按「下一題」太拖
     timer.current = setTimeout(() => {
       if (all.length >= PLACEMENT_QUESTIONS) return finish(all);
       const b = nextBand(band, correct);
       setBand(b);
-      draw(b);
-    }, correct ? 700 : 1400);
+      draw(b, all.length);
+      // 拼字題答錯要看正解和整句，停久一點
+    }, correct ? 700 : kind === 'fill' ? 2200 : 1400);
   }
 
   function finish(all: PlacementAnswer[]) {
@@ -134,7 +158,8 @@ export default function PlacementTest({ level, from, onApplyLevel, onClose }: {
 
         <Card tone="soft" style={{ marginTop: space.lg, gap: space.md }}>
           <Rule3 icon="swap-vertical" text="答對會變難、答錯會變簡單，題目會停在剛好考得到你的地方" />
-          <Rule3 icon="eye-off-outline" text="題目只給假名：看漢字猜意思測的是中文，不是日文" />
+          <Rule3 icon="eye-off-outline" text="選擇題只給假名：看漢字猜意思測的是中文，不是日文" />
+          <Rule3 icon="grid-outline" text="一半是拼字題：看例句和中文，用假名格子拼出空格裡的字" />
           <Rule3 icon="help-circle-outline" text="不認識就按「不認識」，用猜的會把結果測高" />
         </Card>
         <Button label={wait ? `${wait.split('（')[0]} 之後可以再測` : '開始測驗'} icon={wait ? 'lock-closed' : 'play'}
@@ -240,7 +265,7 @@ export default function PlacementTest({ level, from, onApplyLevel, onClose }: {
   }
 
   if (!item) return null;
-  const answered = picked !== null;
+  const answered = picked !== null || fillRes !== null;
   const ans = item.choices[0];
   const n = answers.length + (answered ? 0 : 1);
 
@@ -250,6 +275,13 @@ export default function PlacementTest({ level, from, onApplyLevel, onClose }: {
         <View style={{ flex: 1 }}><ProgressBar value={answers.length / PLACEMENT_QUESTIONS} /></View>
         <T variant="caption" color={t.faint}>{Math.min(n, PLACEMENT_QUESTIONS)} / {PLACEMENT_QUESTIONS}</T>
       </View>
+      {fill && ex ? (
+        <View style={{ marginTop: space.xl }}>
+          <T variant="small" color={t.sub} style={{ marginBottom: space.md }}>用下面的假名拼出空格裡的字</T>
+          <FillBlank sentence={ex.sentence} zh={ex.zh} tiles={tiles} len={Array.from(ex.fill).length} answer={ex.fill}
+            result={fillRes} onSubmit={answerFill} onSkip={() => answerFill('')} tapPrefix="程度測驗拼字" />
+        </View>
+      ) : <>
       <T variant="small" color={t.sub} style={{ marginTop: space.xl }}>這個字是什麼意思？</T>
       <View style={{ alignItems: 'center', paddingVertical: space.xl }}>
         <Text style={{ fontFamily: fonts.serifMedium, fontSize: item.kana.length > 7 ? 30 : 38, color: t.ink, textAlign: 'center' }}>
@@ -285,6 +317,7 @@ export default function PlacementTest({ level, from, onApplyLevel, onClose }: {
           <Pill label={`意思是「${ans}」`} color={t.sub} />
         </View>
       ) : null}
+      </>}
     </View>
   );
 }

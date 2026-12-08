@@ -7,14 +7,15 @@ import { useTheme, space, radius, fonts } from '../theme';
 import { useData } from '../state/data';
 import { track } from '../lib/analytics';
 import { StackProps } from '../navigation';
-import { vocabById } from '../content/vocabBank';
+import { vocabById, exampleOf } from '../content/vocabBank';
+import FillBlank from '../ui/FillBlank';
 import { ARENA_XP, GEKOKUJO_XP } from '../lib/rank';
 import CefrTag from '../ui/CefrTag';
 import { levelGap, effectiveGap, seasonPoints } from '../content/arenaRules';
 import PhotoBlock from '../ui/PhotoBlock';
 import { uiPhotos } from '../ui/images';
 import {
-  startBattle, submitBattle, battleError, invalidateIncoming, BattleQuestion, SubmitResult, SECONDS_PER_Q,
+  startBattle, submitBattle, battleError, invalidateIncoming, BattleQuestion, SubmitResult, SECONDS_PER_Q, SECONDS_PER_FILL,
 } from '../lib/arena';
 
 type Phase = 'intro' | 'loading' | 'quiz' | 'sending' | 'done' | 'error';
@@ -44,8 +45,9 @@ export default function BattleScreen({ route, navigation }: StackProps<'Battle'>
   const [id, setId] = useState(battleId ?? '');
   const [qs, setQs] = useState<BattleQuestion[]>([]);
   const [i, setI] = useState(0);
-  const [picks, setPicks] = useState<number[]>([]);
-  const [picked, setPicked] = useState<number | null>(null);
+  /** 選擇題是選了第幾個、拼字題是拼出來的字串，時間到是 -1 */
+  const [picks, setPicks] = useState<(number | string)[]>([]);
+  const [picked, setPicked] = useState<number | string | null>(null);
   const [result, setResult] = useState<SubmitResult | null>(null);
   const [xp, setXp] = useState(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -71,24 +73,27 @@ export default function BattleScreen({ route, navigation }: StackProps<'Battle'>
   useEffect(() => {
     if (phase !== 'quiz' || picked !== null) return;
     bar.setValue(1);
-    const anim = Animated.timing(bar, { toValue: 0, duration: SECONDS_PER_Q * 1000, easing: Easing.linear, useNativeDriver: false });
+    const secs = qs[i]?.kind === 'fill' ? SECONDS_PER_FILL : SECONDS_PER_Q;
+    const anim = Animated.timing(bar, { toValue: 0, duration: secs * 1000, easing: Easing.linear, useNativeDriver: false });
     anim.start(({ finished }) => { if (finished) choose(-1); });
     return () => anim.stop();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, i, picked]);
 
-  function choose(k: number) {
+  function choose(k: number | string) {
     if (picked !== null) return;
     setPicked(k);
     const all = [...picks, k];
     setPicks(all);
+    // 拼字題要看一下正解和整句，停久一點；這段時間後端照樣算進總時間，但雙方題型一樣，公平
+    const pause = qs[i]?.kind === 'fill' ? 1600 : 650;
     timer.current = setTimeout(() => {
       if (all.length >= qs.length) void send(all);
       else { setI(n => n + 1); setPicked(null); }
-    }, 650);
+    }, pause);
   }
 
-  async function send(all: number[]) {
+  async function send(all: (number | string)[]) {
     setPhase('sending');
     try {
       const r = await submitBattle(id, all);
@@ -129,8 +134,8 @@ export default function BattleScreen({ route, navigation }: StackProps<'Battle'>
         {/* 開打前就講這場值多少：下剋上的甜頭要在按「開始」之前看到，才會有人往上挑戰 */}
         {gap !== null ? <RewardPreview gap={gap} myCefr={myCefr!} oppCefr={oppCefr!} /> : null}
         <Card tone="soft" style={{ marginTop: space.xl, gap: space.md }}>
-          <Line icon="list-outline" text="10 題單字，看假名選中文意思，越後面越難" />
-          <Line icon="timer-outline" text={`每題 ${SECONDS_PER_Q} 秒，時間到算答錯`} />
+          <Line icon="list-outline" text="10 題單字，越後面越難：一半看假名選意思，一半看例句用假名格子拼出來" />
+          <Line icon="timer-outline" text={`選擇題 ${SECONDS_PER_Q} 秒、拼字題 ${SECONDS_PER_FILL} 秒，時間到算答錯`} />
           <Line icon="trophy-outline" text="答對多的贏；同分比總時間，差 3 秒以內算平手" />
           <Line icon="trending-up-outline" text="贏了積分上升，贏過積分比你高的人加得更多" />
         </Card>
@@ -214,10 +219,9 @@ export default function BattleScreen({ route, navigation }: StackProps<'Battle'>
   const q = qs[i];
   if (!q) return null;
   const v = vocabById(q.id);
-  const right = v ? q.choices.indexOf(v.choices[0]) : -1;
   const answered = picked !== null;
-  return (
-    <Screen edges={['bottom']}>
+  const bar6 = (
+    <>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
         <View style={{ flex: 1 }}><ProgressBar value={picks.length / qs.length} /></View>
         <T variant="caption" color={t.faint}>{i + 1} / {qs.length}</T>
@@ -228,6 +232,33 @@ export default function BattleScreen({ route, navigation }: StackProps<'Battle'>
           width: bar.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }),
           backgroundColor: bar.interpolate({ inputRange: [0, 0.33, 0.34, 1], outputRange: [t.danger, t.danger, t.gold, t.gold] }) }} />
       </View>
+    </>
+  );
+  const timeUp = answered && picked === -1 ? (
+    <View style={{ flexDirection: 'row', justifyContent: 'center', marginTop: space.lg }}>
+      <Pill icon="timer-outline" label="時間到" color={t.danger} bg={t.dangerSoft} />
+    </View>
+  ) : null;
+
+  if (q.kind === 'fill') {
+    // 正解從手機的題庫查，立刻顯示對錯；計分以後端為準
+    const fill = exampleOf(q.id)?.fill;
+    return (
+      <Screen edges={['bottom']}>
+        {bar6}
+        <T variant="small" color={t.sub} style={{ marginTop: space.xl, marginBottom: space.md }}>用下面的假名拼出空格裡的字</T>
+        <FillBlank sentence={q.sentence} zh={q.zh} tiles={q.tiles} len={q.len} answer={fill}
+          result={answered ? { ok: typeof picked === 'string' && picked === fill, given: typeof picked === 'string' ? picked : '' } : null}
+          onSubmit={text => choose(text)} tapPrefix="排名賽拼字" />
+        {timeUp}
+      </Screen>
+    );
+  }
+
+  const right = v ? q.choices.indexOf(v.choices[0]) : -1;
+  return (
+    <Screen edges={['bottom']}>
+      {bar6}
       <View style={{ alignItems: 'center', paddingVertical: space.xxl }}>
         <Text style={{ fontFamily: fonts.serifMedium, fontSize: q.kana.length > 7 ? 30 : 38, color: t.ink, textAlign: 'center' }}>{q.kana}</Text>
         <Text style={{ fontFamily: fonts.serifRegular, fontSize: 16, color: t.sub, marginTop: space.xs,
@@ -251,11 +282,7 @@ export default function BattleScreen({ route, navigation }: StackProps<'Battle'>
           );
         })}
       </View>
-      {answered && picked === -1 ? (
-        <View style={{ flexDirection: 'row', justifyContent: 'center', marginTop: space.lg }}>
-          <Pill icon="timer-outline" label="時間到" color={t.danger} bg={t.dangerSoft} />
-        </View>
-      ) : null}
+      {timeUp}
     </Screen>
   );
 }
