@@ -2,7 +2,7 @@ import { onCall, HttpsError, CallableRequest } from 'firebase-functions/v2/https
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { getFirestore, Firestore, Transaction } from 'firebase-admin/firestore';
 import { randomBytes } from 'crypto';
-import { vocabById, vocabOfBand } from './vocabBank';
+import { vocabById, pickFromBand } from './vocabBank';
 import {
   effectiveGap, seasonPoints, gekokujoOf, seasonOf, SEASON_MIN_GAMES, MEDALS, densePlaces, Badge, Outcome as SideOutcome,
 } from './arenaRules';
@@ -89,16 +89,24 @@ function shuffle<X>(xs: X[]): X[] {
   return a;
 }
 
-/** 照 BAND_PLAN 每帶抽一個不重複的字，選項順序也在這裡決定——兩個人看到的要一模一樣 */
-export function pickItems(): Item[] {
+/**
+ * 照 BAND_PLAN 每帶抽一個字，選項順序也在這裡決定——兩個人看到的要一模一樣。
+ * 意思相近的字一場只出一個；`avoid` 是**雙方**最近幾場看過的字，優先不出：
+ * 同一套題兩個人都要答，只避開發起的人，對方可能才剛考過同一批。
+ */
+export function pickItems(avoid: Set<string> = new Set(), rand = Math.random): Item[] {
   const used = new Set<string>();
   return BAND_PLAN.map(b => {
-    const pool = vocabOfBand(b).filter(v => !used.has(v.id));
-    const v = pool[Math.floor(Math.random() * pool.length)];
+    const v = pickFromBand(b, used, avoid, rand)!;
     used.add(v.id);
     return { id: v.id, order: shuffle([0, 1, 2, 3]) };
   });
 }
+
+/** 每人記住最近看過的幾個字（約 4 場）。再多的話第 1 帶 30 個字會被避光，避開就失效了 */
+const SEEN_KEEP = 40;
+export const addSeen = (seen: string[] | undefined, items: Item[]) =>
+  [...items.map(i => i.id), ...(seen ?? []).filter(id => !items.some(i => i.id === id))].slice(0, SEEN_KEEP);
 
 /** 給手機的題目：只有假名和打亂後的選項，不帶哪個是正解 */
 export function publicQuestions(items: Item[]) {
@@ -154,11 +162,13 @@ type ArenaLog = SeasonStats & {
   prev: SeasonStats | null;
   badges: Badge[];
   recent: RecentRow[];
+  /** 最近看過的題目 id，新的在前（addSeen） */
+  seen: string[];
 };
 
 const emptySeason = (season: number): SeasonStats => ({ season, sp: 0, sw: 0, sl: 0, sd: 0, gek: 0 });
 const emptyLog = (): ArenaLog => ({ rating: START_RATING, w: 0, l: 0, d: 0, startDay: '', starts: 0, streak: 0,
-  ...emptySeason(0), prev: null, badges: [], recent: [] });
+  ...emptySeason(0), prev: null, badges: [], recent: [], seen: [] });
 const readLog = (x: FirebaseFirestore.DocumentData | undefined): ArenaLog => ({ ...emptyLog(), ...(x ?? {}) });
 
 /** 換季了就把這季成績歸零、舊的搬進 prev。沒換季原樣回傳 */
@@ -242,10 +252,11 @@ export const battleStart = onCall(opts, async req => {
   const opp = typeof req.data?.opponent === 'string' ? req.data.opponent : '';
   if (!opp || opp === uid) throw new HttpsError('invalid-argument', '挑戰對象不對');
 
-  const [me, them, logSnap, waiting, theirs] = await Promise.all([
+  const [me, them, logSnap, oppLogSnap, waiting, theirs] = await Promise.all([
     db().doc(`leaderboard/${uid}`).get(),
     db().doc(`leaderboard/${opp}`).get(),
     db().doc(`arenaLog/${uid}`).get(),
+    db().doc(`arenaLog/${opp}`).get(),
     // 兩個等號條件，不需要另建複合索引
     db().collection('battles').where('a', '==', uid).where('status', '==', 'open').get(),
     db().collection('battles').where('a', '==', opp).where('b', '==', uid).where('status', '==', 'open').get(),
@@ -264,7 +275,7 @@ export const battleStart = onCall(opts, async req => {
   if (starts >= DAILY_STARTS) throw new HttpsError('resource-exhausted', `今天已經發起 ${DAILY_STARTS} 場了，明天再來`);
 
   const bid = randomBytes(10).toString('hex');
-  const items = pickItems();
+  const items = pickItems(new Set([...log.seen, ...readLog(oppLogSnap.data()).seen]));
   const md = me.data()!, td = them.data()!;
   const batch = db().batch();
   batch.set(db().doc(`battles/${bid}`), {
@@ -276,7 +287,8 @@ export const battleStart = onCall(opts, async req => {
     status: 'pending', createdAt: now, expiresAt: now + TTL_MS,
   });
   batch.set(db().doc(`battleSecrets/${bid}`), { items, aStart: now });
-  batch.set(db().doc(`arenaLog/${uid}`), { startDay: day, starts: starts + 1 }, { merge: true });
+  // B 的 seen 等他真的答完才記（battleSubmit）：沒應戰就過期的話他根本沒看過
+  batch.set(db().doc(`arenaLog/${uid}`), { startDay: day, starts: starts + 1, seen: addSeen(log.seen, items) }, { merge: true });
   await batch.commit();
   return { id: bid, questions: publicQuestions(items), deadline: now + PLAY_MS };
 });
@@ -335,6 +347,7 @@ export const battleSubmit = onCall(opts, async req => {
     const gapA = effectiveGap(aCefr, bCefr, aLog.rating, bLog.rating);
     const A = applyResult(aLog, aRes, gapA, delta, now);
     const B = applyResult(bLog, bRes, -gapA, -delta, now);
+    B.next.seen = addSeen(bLog.seen, sd.items);
     A.next.recent = upsertRecent(aLog.recent, { id, opp: bd.b, oppName: bd.bName, at: now, delta, my: bd.aScore, their: score,
       result: aRes, sp: A.sp, gek: A.gek });
     B.next.recent = upsertRecent(bLog.recent, { id, opp: bd.a, oppName: bd.aName, at: now, delta: -delta, my: score, their: bd.aScore,

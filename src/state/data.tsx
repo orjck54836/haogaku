@@ -1004,7 +1004,8 @@ function migrateLevel(p: Profile): Profile {
 function parsePlacement(x: any): PlacementResult | null {
   if (!x || typeof x.at !== 'number' || typeof x.vocab !== 'number') return null;
   if (!['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].includes(x.cefr)) return null;
-  return { at: x.at, vocab: x.vocab, cefr: x.cefr };
+  const seen = Array.isArray(x.seen) ? x.seen.filter((id: any) => typeof id === 'string').slice(0, 40) : undefined;
+  return { at: x.at, vocab: x.vocab, cefr: x.cefr, ...(seen ? { seen } : {}) };
 }
 
 function merge(d: Partial<Store>): Store {

@@ -1,4 +1,4 @@
-import { BAND_RANK, BANDS, VocabItem, vocabOfBand } from '../content/vocabBank';
+import { BAND_RANK, BANDS, VocabItem, pickFromBand } from '../content/vocabBank';
 import type { LevelId } from '../content/types';
 
 /**
@@ -37,6 +37,8 @@ export type PlacementResult = {
   at: number;
   vocab: number;
   cefr: Cefr;
+  /** 這次考過的題目 id。下次重測優先避開（舊資料沒有） */
+  seen?: string[];
 };
 
 /** 第一題從哪一帶開始。進階的人從第 4 帶起跳，省下三題他一定會的 */
@@ -48,14 +50,16 @@ export const nextBand = (band: number, correct: boolean) =>
 
 /**
  * 從這一帶抽一題沒考過的。那一帶考完了就往旁邊的帶借——
- * 一直答對的人會在第 8 帶停很久，那一帶只有 12 個字。
+ * 一直答對的人會在第 8 帶停很久。
+ * 同組（意思相近）的字不會兩個都出；`avoid` 是上一次測驗考過的字，優先不出：
+ * 上次答完看過漢字和正解，重測又考同一個字，分數會虛高。
  */
-export function pickItem(band: number, used: Set<string>, rand = Math.random): VocabItem | null {
+export function pickItem(band: number, used: Set<string>, avoid: Set<string> = new Set(), rand = Math.random): VocabItem | null {
   for (let d = 0; d < BANDS; d++) {
     for (const b of d ? [band + d, band - d] : [band]) {
       if (b < 1 || b > BANDS) continue;
-      const pool = vocabOfBand(b).filter(v => !used.has(v.id));
-      if (pool.length) return pool[Math.floor(rand() * pool.length)];
+      const v = pickFromBand(b, used, avoid, rand);
+      if (v) return v;
     }
   }
   return null;

@@ -47,6 +47,8 @@ export default function PlacementTest({ level, from, onApplyLevel, onClose }: {
   const [answers, setAnswers] = useState<PlacementAnswer[]>([]);
   const [band, setBand] = useState(startBand(level));
   const used = useRef(new Set<string>());
+  /** 上一次考過的字：重測優先出新的（理由見 pickItem） */
+  const avoid = useRef(new Set<string>(d.progress.placement?.seen ?? []));
   const [item, setItem] = useState<VocabItem | null>(null);
   const [picked, setPicked] = useState<string | null>(null);   // '' = 不認識
   const [result, setResult] = useState<PlacementResult | null>(null);
@@ -59,7 +61,7 @@ export default function PlacementTest({ level, from, onApplyLevel, onClose }: {
   const choices = useMemo(() => (item ? shuffle(item.choices) : []), [item]);
 
   function draw(b: number) {
-    const next = pickItem(b, used.current);
+    const next = pickItem(b, used.current, avoid.current);
     if (next) used.current.add(next.id);
     setItem(next);
     setPicked(null);
@@ -94,7 +96,7 @@ export default function PlacementTest({ level, from, onApplyLevel, onClose }: {
 
   function finish(all: PlacementAnswer[]) {
     const vocab = estimateVocab(all);
-    const r: PlacementResult = { at: Date.now(), vocab, cefr: cefrOf(vocab).cefr };
+    const r: PlacementResult = { at: Date.now(), vocab, cefr: cefrOf(vocab).cefr, seen: all.map(a => a.id) };
     d.savePlacement(r);
     track('placement_finish', { from, vocab, cefr: r.cefr, right: all.filter(a => a.correct).length });
     setResult(r);
