@@ -54,7 +54,7 @@ export default function ChallengeCards({ style, hidePlacement }: {
         photo={uiPhotos.arena}
         eyebrow="排名賽"
         big={battles ? `${battles} 封戰帖` : '單字對決'}
-        sub={battles ? '3 天內要應戰' : '挑戰榜上的人搶積分'}
+        sub={battles ? '3 天內要應戰' : '挑戰榜上的人搶勝點'}
         badge={battles ? '戰' : undefined}
         onPress={() => nav.navigate('Leaderboard', { tab: 'arena' })}
       />

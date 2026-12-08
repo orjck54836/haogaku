@@ -137,7 +137,7 @@ export default function BattleScreen({ route, navigation }: StackProps<'Battle'>
           <Line icon="list-outline" text="10 題單字，越後面越難：一半看假名選意思，一半看例句用假名格子拼出來" />
           <Line icon="timer-outline" text={`選擇題 ${SECONDS_PER_Q} 秒、拼字題 ${SECONDS_PER_FILL} 秒，時間到算答錯`} />
           <Line icon="trophy-outline" text="答對多的贏；同分比總時間，差 3 秒以內算平手" />
-          <Line icon="trending-up-outline" text="贏了積分上升，贏過積分比你高的人加得更多" />
+          <Line icon="flame-outline" text="贏了拿勝點，贏比你高級的（下剋上）拿更多；勝點決定賽季名次" />
         </Card>
         <Button label="開始" icon="flash" style={{ marginTop: space.xl }} onPress={begin} />
         <Button label="先不要" variant="ghost" style={{ marginTop: space.sm }} onPress={() => navigation.goBack()} />
@@ -191,17 +191,13 @@ export default function BattleScreen({ route, navigation }: StackProps<'Battle'>
           )}
         </View>
 
-        {settled ? (
-          <Card tone="soft" style={{ marginTop: space.xl, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <View>
-              <T variant="caption" color={t.faint}>排名賽積分</T>
-              <T variant="numeral" color={t.heading}>{result.rating}</T>
-            </View>
-            <Pill icon={result.delta! >= 0 ? 'arrow-up' : 'arrow-down'} label={`${result.delta! >= 0 ? '+' : ''}${result.delta}`}
-              color={result.delta! >= 0 ? t.success : t.danger} bg={result.delta! >= 0 ? t.successSoft : t.dangerSoft} />
-          </Card>
-        ) : null}
         {settled && result.sp !== undefined ? <SeasonGain r={result} /> : null}
+        {/* 積分（Elo）只在這裡小字出現：畫面上的主角是勝點，積分只用來判斷下剋上算不算，不影響名次 */}
+        {settled && result.rating !== undefined ? (
+          <T variant="caption" color={t.faint} style={{ marginTop: space.md }}>
+            {`實力分 ${result.rating}（${result.delta! >= 0 ? '+' : ''}${result.delta}）：用來判斷下剋上，不影響賽季名次`}
+          </T>
+        ) : null}
         {!settled ? (
           <T variant="small" color={t.sub} style={{ marginTop: space.lg }}>
             {`${name} 下次打開 App 會看到你的戰帖。他 3 天內應戰就會出結果，沒應戰這場不計分。勝點和下剋上在結算時一起算。`}
@@ -319,8 +315,8 @@ function RewardPreview({ gap, myCefr, oppCefr }: { gap: number; myCefr: string; 
   // 等級有差、但被積分抵銷了：要講原因，不然看到兩張不同的等級卻照同級算會以為壞了
   const raw = levelGap(myCefr, oppCefr);
   const note = untested ? `${!myCefr ? '你' : '對方'}還沒做程度測驗，這場照同級算：贏 3 點。測過才有下剋上加成`
-    : raw > 0 && gap === 0 ? '你的等級比對方低，但積分比他高：實際打起來你比較強，這場照同級算'
-    : raw < 0 && gap === 0 ? '對方等級比你低，但積分比你高：這場照同級算，贏了一樣 3 點'
+    : raw > 0 && gap === 0 ? '你的等級比對方低，但你的對戰成績比他好：實際打起來你比較強，這場照同級算'
+    : raw < 0 && gap === 0 ? '對方等級比你低，但他的對戰成績比你好：這場照同級算，贏了一樣 3 點'
     : gap > 0 ? `對方高你 ${gap} 級：贏了就是下剋上，勝點加倍、另加 ${gap * GEKOKUJO_XP} XP；輸了也有 1 點`
     : gap < 0 ? `對方低你 ${-gap} 級：贏了勝點比較少，專挑程度低的刷不划算`
     : '同級對決：贏 3 點，連勝 3 場以上每場再 +1';

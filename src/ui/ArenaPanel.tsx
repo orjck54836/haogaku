@@ -46,7 +46,8 @@ const resultLabel: Record<RecentRow['result'], string> = {
  *
  * 收到的戰帖排在最上面：那是別人在等你，而且 3 天會過期。
  *
- * 最上面是賽季卡：第幾季、剩幾天、自己的等級、積分和勝點。兩週一季、前幾名有徽章，
+ * 最上面是賽季卡：第幾季、剩幾天、自己的等級和勝點。積分（Elo）不上這頁：
+ * 一頁兩個分數，使用者分不清哪個決定名次；它只用來擋故意考低（effectiveGap），照樣在算。兩週一季、前幾名有徽章，
  * 倒數要一進來就看到——那是「今天就去打一場」的理由。
  */
 /** refreshKey：排行榜頁下拉更新時加一，這裡跟著重讀 */
@@ -121,6 +122,10 @@ export default function ArenaPanel({ leaders, refreshKey }: { leaders: LeaderRow
   // 同分時有積分的排前面：打過的人比「還沒打過的 1000」更像一個真的名次
   foes.sort((x, y) => y.rating - x.rating || Number(y.rated) - Number(x.rated));
   const waitingFor = new Set(waiting.map(b => b.b));
+  // 同一對一季只打一場（後端 battleStart 擋）。這裡先標出來，不然按了挑戰才被拒
+  const playedThisSeason = new Set(log.recent
+    .filter(r => (r.result === 'win' || r.result === 'loss' || r.result === 'draw') && seasonOf(r.at) === season)
+    .map(r => r.opp));
   const challengedBy = new Map(incoming.map(b => [b.a, b]));
   const myBadge = activeBadge(log.badges);
   const myCefr = d.progress.placement?.cefr ?? '';
@@ -154,15 +159,9 @@ export default function ArenaPanel({ leaders, refreshKey }: { leaders: LeaderRow
               <T variant="caption" color="#FFFFFF" style={{ fontWeight: '800' }}>{seasonLeft(seasonEnd(season))}</T>
             </View>
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.md, marginTop: space.lg }}>
-            <View style={{ flex: 1 }}>
-              <T variant="caption" color="rgba(255,255,255,0.75)">你的等級</T>
-              <T variant="title" color="#FFFFFF">{myCefr || '未測'}</T>
-            </View>
-            <View style={{ alignItems: 'flex-end' }}>
-              <T variant="caption" color="rgba(255,255,255,0.75)">積分</T>
-              <T style={{ fontSize: 20, fontWeight: '800' }} color="#FFFFFF">{log.rating}</T>
-            </View>
+          <View style={{ marginTop: space.lg }}>
+            <T variant="caption" color="rgba(255,255,255,0.75)">你的等級</T>
+            <T variant="title" color="#FFFFFF">{myCefr || '未測'}</T>
           </View>
           {!myCefr ? (
             <T variant="caption" color="rgba(255,255,255,0.85)" style={{ marginTop: space.xs }}>
@@ -212,9 +211,10 @@ export default function ArenaPanel({ leaders, refreshKey }: { leaders: LeaderRow
             <RuleLine icon="shield-checkmark" text="輸給比你高級的也有 1 點：敢挑戰就有收穫" />
             <RuleLine icon="trending-down" text="贏比你低級的，每低一級少 1 點（最少 1 點）" />
             <RuleLine icon="help-circle" text="等級看程度測驗（A1〜C2），任一方沒測就照同級算；等級在發起挑戰時鎖定" />
-            <RuleLine icon="stats-chart" text="下剋上還要你的積分不比對方高：故意把測驗考低，贏一場積分就超過對方，之後照同級算" />
+            <RuleLine icon="stats-chart" text="故意把測驗考低也沒用：系統看的是實際對戰成績，打得比對方強就照同級算" />
             <RuleLine icon="trending-up" text="連勝 3 場以上，每場再 +1" />
             <RuleLine icon="calendar" text={`兩週一季，勝點每季歸零；至少打 ${SEASON_MIN_GAMES} 場才進排名`} />
+            <RuleLine icon="people" text="同一個對手一季只能打一場，下一季再來" />
             <RuleLine icon="medal" text="季末勝點最高的三個分數拿金、銀、銅，同分的人一起拿；徽章掛到下一季結束" />
           </View> : null}
         </Card>
@@ -319,7 +319,7 @@ export default function ArenaPanel({ leaders, refreshKey }: { leaders: LeaderRow
                 }}>
                   <Avatar name={f.name} photo={f.photo} size={36} bg={t.surface2} fg={t.sub} />
                   <View style={{ flex: 1 }}>
-                    {/* 實力標籤：挑對手看的是程度，不是積分（剛上線大家都是 1000） */}
+                    {/* 實力標籤：挑對手看的是程度。積分不秀（見檔頭），清單仍照它排，強的在上面 */}
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                       <T variant="heading" numberOfLines={1} style={{ flexShrink: 1 }}>{f.name}</T>
                       <CefrTag cefr={cefrOf.get(f.uid)} />
@@ -327,7 +327,7 @@ export default function ArenaPanel({ leaders, refreshKey }: { leaders: LeaderRow
                     </View>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 1 }}>
                       <T variant="caption" color={t.sub}>
-                        {f.rated ? `積分 ${f.rating} · ${f.w} 勝 ${f.l} 敗` : '未參賽'}
+                        {f.rated ? `${f.w} 勝 ${f.l} 敗` : '未參賽'}
                       </T>
                       {!me && gapWith(f.uid) > 0 ? (
                         <T variant="caption" color={t.primary} style={{ fontWeight: '800' }}>
@@ -339,6 +339,7 @@ export default function ArenaPanel({ leaders, refreshKey }: { leaders: LeaderRow
                   {me ? <Pill label="你" color={t.primary} bg="#FFFFFF" />
                     : inc ? <Button label="應戰" size="md" tapId="排名賽 應戰" onPress={() => accept(inc)} />
                     : waitingFor.has(f.uid) ? <Pill label="等待中" color={t.faint} />
+                    : playedThisSeason.has(f.uid) ? <Pill label="本季已打過" color={t.faint} />
                     : <Button label="挑戰" size="md" variant="secondary" tapId="排名賽 挑戰"
                         onPress={() => nav.navigate('Battle', { opponent: { uid: f.uid, name: f.name },
                           myCefr, oppCefr: cefrOf.get(f.uid) ?? '', myRating: log.rating, oppRating: f.rating })} />}

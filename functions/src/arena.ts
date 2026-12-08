@@ -4,7 +4,7 @@ import { getFirestore, Firestore, Transaction } from 'firebase-admin/firestore';
 import { randomBytes } from 'crypto';
 import { vocabById, pickFromBand, exampleOf, makeTiles } from './vocabBank';
 import {
-  effectiveGap, seasonPoints, gekokujoOf, seasonOf, SEASON_MIN_GAMES, MEDALS, densePlaces, Badge, Outcome as SideOutcome,
+  effectiveGap, seasonPoints, gekokujoOf, seasonOf, seasonStart, SEASON_MIN_GAMES, MEDALS, densePlaces, Badge, Outcome as SideOutcome,
 } from './arenaRules';
 
 /**
@@ -70,6 +70,9 @@ let _db: Firestore | null = null;
 const db = () => (_db ??= getFirestore());
 
 const taipeiDate = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+
+/** 台北日期的「12/21」：Cloud Functions 跑在 UTC，直接 getMonth 會差一天 */
+const taipeiMd = (t: number) => { const d = new Date(t + 8 * 3600_000); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`; };
 
 function requireUid(req: CallableRequest) {
   if (!req.auth) throw new HttpsError('unauthenticated', '請先登入');
@@ -294,7 +297,7 @@ export const battleStart = onCall(opts, async req => {
   const opp = typeof req.data?.opponent === 'string' ? req.data.opponent : '';
   if (!opp || opp === uid) throw new HttpsError('invalid-argument', '挑戰對象不對');
 
-  const [me, them, logSnap, oppLogSnap, waiting, theirs] = await Promise.all([
+  const [me, them, logSnap, oppLogSnap, waiting, theirs, playedA, playedB] = await Promise.all([
     db().doc(`leaderboard/${uid}`).get(),
     db().doc(`leaderboard/${opp}`).get(),
     db().doc(`arenaLog/${uid}`).get(),
@@ -302,11 +305,21 @@ export const battleStart = onCall(opts, async req => {
     // 兩個等號條件，不需要另建複合索引
     db().collection('battles').where('a', '==', uid).where('status', '==', 'open').get(),
     db().collection('battles').where('a', '==', opp).where('b', '==', uid).where('status', '==', 'open').get(),
+    // 這季兩人已經打完的場次，兩個方向都要查。全是等號條件，不需要複合索引
+    db().collection('battles').where('a', '==', uid).where('b', '==', opp).where('status', '==', 'done').get(),
+    db().collection('battles').where('a', '==', opp).where('b', '==', uid).where('status', '==', 'done').get(),
   ]);
   // 自己也要在榜上：你的名字會出現在對方的「收到挑戰」裡，退出排行榜的人不該被看到
   if (!me.exists) throw new HttpsError('failed-precondition', '要先加入排行榜才能參加排名賽（我的 → 學習設定 → 排行榜）');
   if (!them.exists) throw new HttpsError('failed-precondition', '對方目前不在排行榜上');
   if (theirs.docs.some(d => d.data().expiresAt > now)) throw new HttpsError('already-exists', '對方已經向你下了戰帖，先去應戰吧');
+  // 同一對一季只打一場：勝點是拿來排賽季的，同一個好欺負的對手一直打，一天 5 場就能刷 15 點；
+  // 兩個朋友互相讓分也一樣。看的是結算那一刻（doneAt）落在哪一季——勝點就是記在那一季。
+  // 過期、放棄的不算：沒計分，等於沒打過
+  const season = seasonOf(now);
+  if ([...playedA.docs, ...playedB.docs].some(d => seasonOf(Number(d.data().doneAt ?? 0)) === season)) {
+    throw new HttpsError('already-exists', `這季已經和他打過了，第 ${season + 1} 季（${taipeiMd(seasonStart(season + 1))} 起）可以再挑戰`);
+  }
   const live = waiting.docs.filter(d => d.data().expiresAt > now);
   if (live.some(d => d.data().b === opp)) throw new HttpsError('already-exists', '你已經在等這位對手應戰了');
   if (live.length >= MAX_WAITING) throw new HttpsError('resource-exhausted', `同時最多等 ${MAX_WAITING} 位對手應戰，等他們回來吧`);

@@ -244,7 +244,7 @@ export default function ProfileScreen() {
           { key: 'xp', icon: 'trophy' as const, title: '學習排行榜', tab: 'xp' as const,
             sub: d.profile.leaderboard ? '看看你在其他學員之中排第幾' : '你目前沒有參加，點進去可以加入' },
           { key: 'arena', icon: 'flash' as const, title: '排名賽', tab: 'arena' as const,
-            sub: battles ? `有 ${battles} 封戰帖等你應戰` : '和榜上的人單字對決，搶積分' },
+            sub: battles ? `有 ${battles} 封戰帖等你應戰` : '和榜上的人單字對決，搶勝點' },
         ].map((x, i) => (
           <Pressable key={x.key} tapId={`我的｜${x.title}`} accessibilityRole="button" accessibilityLabel={x.title}
             onPress={() => nav.navigate('Leaderboard', { tab: x.tab })}
