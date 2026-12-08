@@ -640,3 +640,30 @@ AI 功能不只有「你一句我一句」的口說。通用 AI 比不過我們�
 - 探測要探 `FBAccessToken`／`FBAppEventsLogger`／`FBSettings`：套件 index 一載入就 `new NativeEventEmitter(FBAccessToken)`，
   模組不在時那行在 iOS 直接丟錯（和 expo-notifications 同一類坑）。這是舊式 NativeModules，不能用 `requireOptionalNativeModule` 探。
 - 裝了這個套件 fingerprint 就變了：**合進 main 之前，main 上推的 OTA 都還是送給舊 runtime；合進去之後要先出新 build，OTA 才收得到**。
+
+## 程度測驗（詞彙量＋CEFR）
+
+`src/lib/placement.ts`（演算法）＋ `src/ui/PlacementTest.tsx`（畫面本體）＋ `PlacementScreen`。
+入口：日檢專區頂端、「我的 → 學習設定」、新手設定「你目前的程度？」那一步（Modal，因為在 NavigationContainer 外面）。
+
+- **20 題上下樓梯**：答對往難一帶、答錯往簡單一帶。估算用最大概似擬合「認得機率隨常用度名次下降」的曲線，
+  不用「每帶答對率 × 帶寬」加總——樓梯法每帶只考兩三題，直接加總一題的運氣就差一千字。
+  本機模擬過：各程度中位數都對得上，20 題的誤差約 ±35%，所以畫面上一律寫「約」。
+- **題目只給假名**，漢字答完才給：台灣人看漢字猜得到意思，用漢字出題零基礎也會被測成 B1。
+- CEFR 門檻對齊日檢常見的詞彙量估計（N5≈A1…N1≈C1），**只量詞彙**，結果頁要講清楚。
+- 測完只**建議**初級／進階，要他自己按才改。不給 XP（可以無限重測）。
+
+## 排名賽
+
+`functions/src/arena.ts`（規則和理由都在檔頭）＋ `src/lib/arena.ts` ＋ `BattleScreen` ＋ 排行榜的「排名賽」分頁（`ui/ArenaPanel.tsx`）。
+
+- **非同步一對一**：A 先答 10 題，B 三天內回來答同一套（選項順序也一樣），答對多的贏、同分比時間，Elo（K=32，起始 1000）。
+  不是即時對戰：活躍人數湊不到兩個人同時在線。對方沒應戰就過期、**不計分**——不應戰扣分的話偶爾開 App 的人會被刷。
+- **分數、輸贏、積分一律在後端算**，題目和正解在 `battleSecrets`（client 讀不到）。積分是拿別人的分數算的，手機寫得動就等於能扣對手的分。
+  `arena`（公開積分榜）、`arenaLog`（本人戰績）、`battles`（雙方可讀）也全部只有後端寫得進去。
+- 題庫和程度測驗共用 `src/content/vocabBank.ts`，**後端那份是 prebuild 複製過去的**（`functions/package.json`），只改 src 那份。
+  寫題規則在檔頭：避開同音詞（只看假名）、`choices[0]` 是正解、id 發出去不改。
+- 限制：一天最多發起 5 場、同時最多等 5 人、同一對手同時只能一場。拿到題目 5 分鐘內沒交卷整份 0 分。
+- 首頁「榜」那格有戰帖時掛「戰」，點進去直接開排名賽分頁。XP 照後端對過的分數給（`rank.ts` 的 `ARENA_XP`）。
+- 每天 04:00 `battleSweep` 清過期戰帖、放棄的場次、退出排行榜的人的積分榜那筆。
+- 上線要部署**規則和函式兩樣**（`firebase deploy --only firestore:rules,functions`），只部署一樣的話分頁會顯示「還沒啟用」或按挑戰沒反應。

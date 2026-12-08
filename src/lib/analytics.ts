@@ -191,6 +191,7 @@ const FEATURE_OF: Record<string, string> = {
   Jlpt: '日檢', JlptQuiz: '日檢',
   KanaChart: '五十音', Slang: '流行語', Omikuji: '御神籤',
   Leaderboard: '排行榜', Ranks: '段位',
+  Placement: '程度測驗', Battle: '排名賽',
   Plans: '方案', Purchase: '方案', Quota: '方案',
   Me: '我的', EditProfile: '我的',
 };

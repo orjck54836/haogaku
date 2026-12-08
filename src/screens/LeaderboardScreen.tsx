@@ -3,7 +3,9 @@ import { View, ScrollView, RefreshControl, ActivityIndicator, Text } from 'react
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
-import { T, Card, Pill, Button, Rule, Avatar } from '../ui';
+import { T, Card, Pill, Button, Rule, Avatar, Segmented } from '../ui';
+import ArenaPanel from '../ui/ArenaPanel';
+import { StackProps } from '../navigation';
 import { RankSeal } from '../ui/RankSeal';
 import { PageHeader } from '../ui/brand';
 import { useTheme, space, radius, fonts } from '../theme';
@@ -24,7 +26,7 @@ const TOP_N = 100;
  * 做獎台會讓第 4 名之後的人覺得自己不存在。一視同仁的列表加上
  * 「你在這裡」的高亮，對長期學習的動機比較友善。
  */
-export default function LeaderboardScreen() {
+export default function LeaderboardScreen({ route }: StackProps<'Leaderboard'>) {
   const t = useTheme();
   const d = useData();
   const { user } = useAuth();
@@ -32,6 +34,13 @@ export default function LeaderboardScreen() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  /**
+   * XP 榜和排名賽放在同一頁的兩個分頁：排名賽的對手就是 XP 榜上的人，
+   * 拆成兩個入口的話要在首頁多一格，而首頁功能一覽已經滿了。
+   * 從首頁「戰」標記點進來時直接開排名賽那頁（route.params.tab）。
+   */
+  const [tab, setTab] = useState<'xp' | 'arena'>(route.params?.tab ?? 'xp');
+  const [arenaKey, setArenaKey] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -54,7 +63,7 @@ export default function LeaderboardScreen() {
 
   useEffect(() => { load(); }, [load]);
 
-  const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
+  const onRefresh = async () => { setRefreshing(true); setArenaKey(k => k + 1); await load(); setRefreshing(false); };
 
   const me = rankState(d.progress.xp);
   const myIndex = rows ? rows.findIndex(r => r.uid === user?.uid) : -1;
@@ -75,8 +84,14 @@ export default function LeaderboardScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.primary} />}>
         <PageHeader ja="ランキング" title="學習排行榜"
-          subtitle={`依累積 XP 排名，前 ${TOP_N} 名。下拉可以更新`} />
+          subtitle={tab === 'xp' ? `依累積 XP 排名，前 ${TOP_N} 名。下拉可以更新` : '一對一單字對戰，贏了積分上升。下拉可以更新'} />
 
+        <View style={{ marginTop: space.xl }}>
+          <Segmented value={tab} onChange={setTab}
+            options={[{ value: 'xp', label: 'XP 榜' }, { value: 'arena', label: '排名賽' }]} />
+        </View>
+
+        {tab === 'arena' ? <ArenaPanel leaders={rows} refreshKey={arenaKey} /> : <>
         {/* 自己那一張永遠放最上面：不用往下捲去找「我在哪」 */}
         <Card tone="soft" style={{ marginTop: space.xl }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
@@ -127,6 +142,7 @@ export default function LeaderboardScreen() {
             ))}
           </View>
         )}
+        </>}
       </ScrollView>
     </SafeAreaView>
   );

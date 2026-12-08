@@ -32,6 +32,7 @@ import { askReminderOnReturn } from '../lib/reminders';
 import { isReadingLesson } from '../content/readings';
 import { jlptQuestions, jlptPoints, isNewJlpt } from '../content/jlpt';
 import { today } from '../lib/date';
+import { useIncomingCount } from '../lib/arena';
 
 /** 「新手三步」被按掉了。存手機不存 profile：理由同 follow.ts，這是提示狀態不是學習成果 */
 const STARTER_HIDDEN_KEY = 'starter-hidden-v1';
@@ -69,6 +70,7 @@ export default function HomeScreen() {
   const tp = topicProgress(next.topic?.id ?? coll ?? 'basics', progress.completed);
   const goTab = (screen: string) => (nav as any).navigate('Tabs', { screen });
   const yui = useYuiInbox();
+  const battles = useIncomingCount();
   const jlptFresh = [...jlptPoints, ...jlptQuestions].some(x => isNewJlpt(x.added, today()));
   const todayReadDone = progress.completed.includes(readingLessonId(todayRead.id));
   const todayReadPhoto = photoFor(todayRead.photo);
@@ -92,7 +94,9 @@ export default function HomeScreen() {
     // 籤沒抽時整格換金色：它原本是深色殼裡的一條，搬進來之後要靠顏色維持「今天第一件事」的份量
     { kanji: '籤', label: '御神籤', badge: d.checkedInToday ? undefined : '抽', gold: !d.checkedInToday,
       onPress: () => nav.navigate('Omikuji') },
-    { kanji: '榜', label: '排行榜', onPress: () => nav.navigate('Leaderboard') },
+    // 有人下戰帖時掛「戰」並直接開排名賽分頁：戰帖 3 天會過期，不能讓他自己去翻
+    { kanji: '榜', label: '排行榜', badge: battles ? '戰' : undefined,
+      onPress: () => nav.navigate('Leaderboard', battles ? { tab: 'arena' } : undefined) },
   ];
 
   const open = () => next.lesson.kind === 'ai'

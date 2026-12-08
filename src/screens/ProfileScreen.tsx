@@ -305,6 +305,13 @@ export default function ProfileScreen() {
       <Card tone="soft" style={{ paddingVertical: space.xs }}>
         <Row leading={<RowPhoto source={goalPhoto[d.profile.goal]} />} title="學習目標" subtitle={goalLabel[d.profile.goal]} onPress={() => nav.navigate('EditProfile')} />
         <Divider />
+        {/* 程度測驗放在學習設定裡：它的結果會回頭建議「初級／進階」，和這幾列是同一件事 */}
+        <Row icon="speedometer-outline" iconColor={t.primary} iconBg={t.primarySoft} title="日語程度測驗" tapId="我的 程度測驗"
+          subtitle={d.progress.placement
+            ? `上次：${d.progress.placement.cefr} · 詞彙量約 ${d.progress.placement.vocab.toLocaleString()} 字 · 點一下重測`
+            : '20 題測出詞彙量和 CEFR 等級'}
+          onPress={() => nav.navigate('Placement', { from: 'me' })} />
+        <Divider />
         <Row leading={<RowPhoto source={topicPhotos.invitations!} />} title="每日目標" subtitle={`${d.profile.dailyGoal} XP · 點一下切換`}
           onPress={() => d.setProfile({ dailyGoal: paces[(paces.indexOf(d.profile.dailyGoal) + 1) % paces.length] })} />
         <Divider />

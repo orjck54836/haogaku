@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { View, TextInput } from 'react-native';
+import { View, TextInput, Modal, ScrollView } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Pressable } from '../ui/Tap';
 import { useAuth } from '../state/auth';
 import { Logo } from '../ui/brand';
@@ -10,6 +11,7 @@ import { useData, Goal } from '../state/data';
 import { track, setScreen } from '../lib/analytics';
 import { LevelId } from '../content/types';
 import { requestFirstLesson } from '../lib/firstRun';
+import PlacementTest from '../ui/PlacementTest';
 import { answerOnboardingReminder, reminderAskable, DEFAULT_HOUR } from '../lib/reminders';
 
 type Opt<V> = { value: V; title: string; sub: string; icon: IconName };
@@ -84,6 +86,11 @@ export default function OnboardingScreen() {
   const [askRemind, setAskRemind] = useState(false);
   useEffect(() => { reminderAskable().then(setAskRemind).catch(() => {}); }, []);
   const [busy, setBusy] = useState(false);
+  /**
+   * 「不確定？測一下」。用 Modal 而不是導過去：新手設定在 NavigationContainer 外面。
+   * 測完只建議、要他自己按才改——自動改的話，按「不認識」按到底的老手會被丟回初級還不知道為什麼
+   */
+  const [testing, setTesting] = useState(false);
 
   const titles = ['怎麼稱呼你？', '你學日語是為了？', '你目前的程度？', '每天想練多久？',
     ...(askRemind ? ['要每天提醒你練嗎？'] : [])];
@@ -118,7 +125,20 @@ export default function OnboardingScreen() {
         </View>
       )}
       {step === 1 && <Choice opts={goals} value={goal} onChange={setGoal} />}
-      {step === 2 && <Choice opts={levelOpts} value={level} onChange={setLevel} />}
+      {step === 2 && <>
+        <Choice opts={levelOpts} value={level} onChange={setLevel} />
+        <Button label="不確定？做 3 分鐘程度測驗" icon="speedometer-outline" variant="ghost" size="md"
+          style={{ marginTop: space.md }} onPress={() => setTesting(true)} />
+      </>}
+      <Modal visible={testing} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setTesting(false)}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top', 'bottom']}>
+          <ScrollView contentContainerStyle={{ padding: space.xl, paddingBottom: space.section * 2 }}>
+            <PlacementTest level={level} from="onboarding"
+              onApplyLevel={lv => { setLevel(lv); setTesting(false); }}
+              onClose={() => setTesting(false)} />
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
       {step === 3 && <Choice opts={paces} value={pace} onChange={setPace} />}
       {remindStep && (
         <>

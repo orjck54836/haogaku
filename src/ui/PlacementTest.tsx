@@ -1,0 +1,260 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { View, Text } from 'react-native';
+import { Pressable } from './Tap';
+import { Ionicons } from '@expo/vector-icons';
+import { T, Card, Button, Pill, ProgressBar } from '.';
+import { useTheme, space, radius, fonts } from '../theme';
+import { useData } from '../state/data';
+import { track } from '../lib/analytics';
+import { LevelId } from '../content/types';
+import { VocabItem } from '../content/vocabBank';
+import {
+  PLACEMENT_QUESTIONS, PlacementAnswer, PlacementResult, startBand, nextBand, pickItem,
+  estimateVocab, cefrOf, jlptLabel, suggestedLevel, bandSummary, CEFR_FLOOR,
+} from '../lib/placement';
+
+const levelName: Record<LevelId, string> = { L2: '初級', L3: '進階' };
+
+function shuffle<X>(xs: X[]): X[] {
+  const a = [...xs];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/**
+ * 程度測驗本體。拆成元件是因為有兩個地方要放：
+ * 日檢專區進去的一般畫面（PlacementScreen），和新手設定「你目前的程度？」那一步的 Modal——
+ * 新手設定在 NavigationContainer 外面，導不過去。
+ *
+ * `level` 是他現在選的程度：決定第一題從哪一帶開始，結果頁也拿它判斷要不要建議切換。
+ * `onApplyLevel` 沒給就不顯示切換按鈕。
+ */
+export default function PlacementTest({ level, from, onApplyLevel, onClose }: {
+  level: LevelId;
+  from: string;
+  onApplyLevel?: (lv: LevelId) => void;
+  onClose: () => void;
+}) {
+  const t = useTheme();
+  const d = useData();
+  const [phase, setPhase] = useState<'intro' | 'quiz' | 'done'>('intro');
+  const [answers, setAnswers] = useState<PlacementAnswer[]>([]);
+  const [band, setBand] = useState(startBand(level));
+  const used = useRef(new Set<string>());
+  const [item, setItem] = useState<VocabItem | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);   // '' = 不認識
+  const [result, setResult] = useState<PlacementResult | null>(null);
+  /** 開始前的上一次結果。存檔之後 progress.placementLog 的第一筆就是這次，要先抓住 */
+  const prev = useRef(d.progress.placementLog[0] ?? null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+
+  // 選項順序跟著題目決定一次：放 render 裡算的話，答完重繪選項會跳位
+  const choices = useMemo(() => (item ? shuffle(item.choices) : []), [item]);
+
+  function draw(b: number) {
+    const next = pickItem(b, used.current);
+    if (next) used.current.add(next.id);
+    setItem(next);
+    setPicked(null);
+  }
+
+  function begin() {
+    track('placement_start', { from, level });
+    // 「再測一次」要跟剛剛這次比，不是跟進來前那次
+    if (result) prev.current = { at: result.at, vocab: result.vocab };
+    used.current = new Set();
+    setAnswers([]);
+    const b = startBand(level);
+    setBand(b);
+    draw(b);
+    setPhase('quiz');
+  }
+
+  function answer(c: string) {
+    if (!item || picked !== null) return;
+    const correct = c === item.choices[0];
+    setPicked(c);
+    const all = [...answers, { id: item.id, band: item.band, correct }];
+    setAnswers(all);
+    // 停一下讓他看到正解和漢字，再自動跳下一題：20 題每題都要按「下一題」太拖
+    timer.current = setTimeout(() => {
+      if (all.length >= PLACEMENT_QUESTIONS) return finish(all);
+      const b = nextBand(band, correct);
+      setBand(b);
+      draw(b);
+    }, correct ? 700 : 1400);
+  }
+
+  function finish(all: PlacementAnswer[]) {
+    const vocab = estimateVocab(all);
+    const r: PlacementResult = { at: Date.now(), vocab, cefr: cefrOf(vocab).cefr };
+    d.savePlacement(r);
+    track('placement_finish', { from, vocab, cefr: r.cefr, right: all.filter(a => a.correct).length });
+    setResult(r);
+    setPhase('done');
+  }
+
+  if (phase === 'intro') {
+    return (
+      <View>
+        <T variant="kana" color={t.faint}>ごいりょくテスト</T>
+        <T variant="display" style={{ marginTop: 2 }}>測測你的日語程度</T>
+        <T variant="small" color={t.sub} style={{ marginTop: space.sm }}>{`${PLACEMENT_QUESTIONS} 題、約 3 分鐘，測出你大概認得多少日文單字，換算成 CEFR 等級（A1〜C2）和日檢對照。`}</T>
+        <Card tone="soft" style={{ marginTop: space.xl, gap: space.md }}>
+          <Rule3 icon="swap-vertical" text="答對會變難、答錯會變簡單，題目會停在剛好考得到你的地方" />
+          <Rule3 icon="eye-off-outline" text="題目只給假名：看漢字猜意思測的是中文，不是日文" />
+          <Rule3 icon="help-circle-outline" text="不認識就按「不認識」，用猜的會把結果測高" />
+        </Card>
+        <Button label="開始測驗" icon="play" style={{ marginTop: space.xl }} onPress={begin} />
+        <Button label="先不用" variant="ghost" style={{ marginTop: space.sm }} onPress={onClose} />
+      </View>
+    );
+  }
+
+  if (phase === 'done' && result) {
+    const c = cefrOf(result.vocab);
+    const suggest = suggestedLevel(result.cefr);
+    const bands = bandSummary(answers);
+    const diff = prev.current ? result.vocab - prev.current.vocab : null;
+    return (
+      <View>
+        {/* 整頁唯一的飽和色塊：等級本身 */}
+        <View style={{ backgroundColor: t.primary, borderRadius: radius.xl, padding: space.xl }}>
+          <T variant="kana" color="rgba(255,255,255,0.7)">けっか</T>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.md, marginTop: space.xs }}>
+            <Text style={{ fontSize: 64, lineHeight: 70, fontWeight: '800', letterSpacing: -2, color: '#FFFFFF' }}>{c.cefr}</Text>
+            <View style={{ paddingBottom: 10 }}>
+              <T variant="caption" color="rgba(255,255,255,0.7)">日檢約當</T>
+              <T variant="heading" color="#FFFFFF">{jlptLabel(result.vocab)}</T>
+            </View>
+          </View>
+          <T variant="heading" color="#FFFFFF" style={{ marginTop: space.md }}>{`詞彙量約 ${result.vocab.toLocaleString()} 字`}</T>
+          <T variant="small" color="rgba(255,255,255,0.85)" style={{ marginTop: 2 }}>{c.desc}</T>
+          {diff !== null && diff !== 0 ? (
+            <T variant="caption" color="rgba(255,255,255,0.85)" style={{ marginTop: space.sm }}>
+              {diff > 0 ? `比上次多了約 ${diff.toLocaleString()} 字` : `比上次少了約 ${(-diff).toLocaleString()} 字（題目不同會有誤差）`}
+            </T>
+          ) : null}
+        </View>
+
+        {/* 等級階梯：讓他看到自己在六格裡的哪一格，和下一格還差多少 */}
+        <View style={{ flexDirection: 'row', gap: 4, marginTop: space.xl }}>
+          {CEFR_FLOOR.map(f => {
+            const on = f.cefr === c.cefr;
+            return (
+              <View key={f.cefr} style={{ flex: 1, alignItems: 'center', paddingVertical: space.sm, borderRadius: radius.pill,
+                backgroundColor: on ? t.primarySoft : t.surface2 }}>
+                <T variant="caption" color={on ? t.primary : t.faint} style={{ fontWeight: '800' }}>{f.cefr}</T>
+              </View>
+            );
+          })}
+        </View>
+        {(() => {
+          const i = CEFR_FLOOR.findIndex(f => f.cefr === c.cefr);
+          const up = CEFR_FLOOR[i + 1];
+          return up ? (
+            <T variant="caption" color={t.sub} style={{ marginTop: space.sm, textAlign: 'center' }}>
+              {`到 ${up.cefr} 大約還要 ${(up.at - result.vocab).toLocaleString()} 字`}
+            </T>
+          ) : null;
+        })()}
+
+        <Card tone="soft" style={{ marginTop: space.xl }}>
+          <T variant="heading">各難度答對情況</T>
+          <T variant="caption" color={t.faint} style={{ marginTop: 2 }}>{'1 是最常用的字，8 是母語者也少用的字'}</T>
+          <View style={{ marginTop: space.md, gap: 6 }}>
+            {bands.filter(b => b.asked).map(b => (
+              <View key={b.band} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+                <T variant="caption" color={t.sub} style={{ width: 14 }}>{b.band}</T>
+                <View style={{ flex: 1 }}>
+                  <ProgressBar value={b.right / b.asked} color={b.right / b.asked >= 0.5 ? t.success : t.danger} />
+                </View>
+                <T variant="caption" color={t.faint} style={{ width: 34, textAlign: 'right' }}>{b.right}/{b.asked}</T>
+              </View>
+            ))}
+          </View>
+        </Card>
+
+        {onApplyLevel && suggest !== level ? (
+          <Card style={{ marginTop: space.lg }}>
+            <T variant="heading">{`建議改用「${levelName[suggest]}」`}</T>
+            <T variant="small" color={t.sub} style={{ marginTop: space.xs }}>
+              {suggest === 'L3' ? '初級的課對你來說可能太簡單，進階的課程內容是 N3〜N2。' : '進階的課可能會卡，先用初級把 N5〜N4 的字補起來。'}
+            </T>
+            <Button label={`改成${levelName[suggest]}`} size="md" style={{ marginTop: space.md }}
+              onPress={() => { track('placement_apply', { from, level: suggest }); onApplyLevel(suggest); }} />
+          </Card>
+        ) : null}
+
+        <T variant="caption" color={t.faint} style={{ marginTop: space.lg }}>
+          {'只量「認不認得單字」，不含文法、聽力和口說，結果僅供參考。'}
+        </T>
+        <Button label="完成" style={{ marginTop: space.xl }} onPress={onClose} />
+        <Button label="再測一次" variant="ghost" style={{ marginTop: space.sm }} onPress={begin} />
+      </View>
+    );
+  }
+
+  if (!item) return null;
+  const answered = picked !== null;
+  const ans = item.choices[0];
+  const n = answers.length + (answered ? 0 : 1);
+
+  return (
+    <View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+        <View style={{ flex: 1 }}><ProgressBar value={answers.length / PLACEMENT_QUESTIONS} /></View>
+        <T variant="caption" color={t.faint}>{Math.min(n, PLACEMENT_QUESTIONS)} / {PLACEMENT_QUESTIONS}</T>
+      </View>
+      <T variant="small" color={t.sub} style={{ marginTop: space.xl }}>這個字是什麼意思？</T>
+      <View style={{ alignItems: 'center', paddingVertical: space.xl }}>
+        <Text style={{ fontFamily: fonts.serifMedium, fontSize: item.kana.length > 7 ? 30 : 38, color: t.ink, textAlign: 'center' }}>
+          {item.kana}
+        </Text>
+        {/* 漢字答完才給：先給的話台灣人看漢字就猜得到，測不出日文 */}
+        <Text style={{ fontFamily: fonts.serifRegular, fontSize: 16, color: t.sub, marginTop: space.xs, opacity: answered && item.ja !== item.kana ? 1 : 0 }}>
+          {item.ja}
+        </Text>
+      </View>
+      <View style={{ gap: space.sm }}>
+        {choices.map(c => {
+          const isAns = c === ans;
+          const isPicked = c === picked;
+          const bg = !answered ? t.surface2 : isAns ? t.successSoft : isPicked ? t.dangerSoft : t.surface2;
+          const fg = !answered ? t.ink : isAns ? t.success : isPicked ? t.danger : t.faint;
+          return (
+            <Pressable key={c} tapId="程度測驗選項" accessibilityRole="button" accessibilityLabel={c}
+              onPress={() => answer(c)} disabled={answered}
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: bg,
+                borderRadius: radius.lg, paddingVertical: space.lg, paddingHorizontal: space.xl, opacity: pressed ? 0.75 : 1 })}>
+              <T style={{ flex: 1, fontSize: 17 }} color={fg}>{c}</T>
+              {answered && isAns ? <Ionicons name="checkmark-circle" size={22} color={t.success} /> : null}
+              {answered && isPicked && !isAns ? <Ionicons name="close-circle" size={22} color={t.danger} /> : null}
+            </Pressable>
+          );
+        })}
+      </View>
+      <Button label="不認識" variant="outline" size="md" style={{ marginTop: space.lg }} disabled={answered}
+        tapId="程度測驗不認識" onPress={() => answer('')} />
+      {answered && picked === '' ? (
+        <View style={{ flexDirection: 'row', justifyContent: 'center', marginTop: space.md }}>
+          <Pill label={`意思是「${ans}」`} color={t.sub} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function Rule3({ icon, text }: { icon: keyof typeof Ionicons.glyphMap; text: string }) {
+  const t = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
+      <Ionicons name={icon} size={18} color={t.primary} style={{ marginTop: 1 }} />
+      <T variant="small" color={t.ink} style={{ flex: 1 }}>{text}</T>
+    </View>
+  );
+}

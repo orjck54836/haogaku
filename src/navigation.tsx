@@ -47,6 +47,8 @@ import JlptScreen from './screens/JlptScreen';
 import JlptQuizScreen from './screens/JlptQuizScreen';
 import OmikujiScreen from './screens/OmikujiScreen';
 import YuiQuizScreen from './screens/YuiQuizScreen';
+import PlacementScreen from './screens/PlacementScreen';
+import BattleScreen from './screens/BattleScreen';
 import type { JlptLevel, JlptSection } from './content/jlpt';
 
 export type RootStack = {
@@ -64,7 +66,8 @@ export type RootStack = {
   KanaChart: undefined;
   Slang: undefined;
   Reading: { readingId: string };
-  Leaderboard: undefined;
+  /** tab：從首頁「戰」標記點進來時直接開排名賽 */
+  Leaderboard: { tab?: 'xp' | 'arena' } | undefined;
   Ranks: undefined;
   Plans: undefined;
   /** 次數規則說明。入口在方案頁和 AI 教練頁 */
@@ -77,6 +80,15 @@ export type RootStack = {
   Omikuji: undefined;
   /** via 給分析用（訊息、浮標、AI 教練頁）；fromInbox 表示是點她的訊息進來的，進來就算讀了 */
   YuiQuiz: { via?: string; fromInbox?: boolean } | undefined;
+  /** 程度測驗。from 給分析用：日檢專區、我的 */
+  Placement: { from?: string } | undefined;
+  /** 排名賽的一場。opponent：發起挑戰；battleId：應戰（或回到自己還沒答完的那場） */
+  Battle: {
+    opponent?: { uid: string; name: string };
+    battleId?: string;
+    /** 應戰時：對方的名字和他答對幾題，開始前就講——有個要超過的數字比較想打 */
+    oppName?: string; theirScore?: number;
+  };
 };
 export type Tabs = { Home: undefined; Course: undefined; Readings: undefined; AI: undefined; Words: undefined; Me: undefined };
 export type StackProps<K extends keyof RootStack> = NativeStackScreenProps<RootStack, K>;
@@ -241,6 +253,9 @@ export default function AppNavigator() {
         <Stack.Screen name="JlptQuiz" component={JlptQuizScreen} options={{ title: '模擬測驗' }} />
         <Stack.Screen name="Omikuji" component={OmikujiScreen} options={{ title: '' }} />
         <Stack.Screen name="YuiQuiz" component={YuiQuizScreen} options={{ title: 'ゆい的小考' }} />
+        <Stack.Screen name="Placement" component={PlacementScreen} options={{ title: '程度測驗' }} />
+        {/* 對戰中不給手勢返回：滑一下就放棄整場，計時還在跑 */}
+        <Stack.Screen name="Battle" component={BattleScreen} options={{ title: '排名賽', gestureEnabled: false, headerBackVisible: false }} />
         {/* 方案頁自己有深色殼和返回鈕，不用系統 header */}
         <Stack.Screen name="Plans" component={PlansScreen} options={{ headerShown: false }} />
         <Stack.Screen name="Quota" component={QuotaScreen} options={{ title: '次數怎麼算' }} />

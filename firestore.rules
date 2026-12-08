@@ -45,6 +45,31 @@ service cloud.firestore {
         && request.resource.data.lessons is int;
     }
 
+    // 排名賽（見 functions/src/arena.ts）。四份都**只有 Cloud Functions 寫得進去**：
+    // 積分是拿別人的分數算的，手機寫得動的話，一個人灌水等於從對手身上扣分。
+    //
+    // arena：公開的積分榜，和 leaderboard 一樣登入者都讀得到。
+    match /arena/{uid} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+    // arenaLog：自己的戰績和最近 20 場，只有本人讀得到
+    match /arenaLog/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+    // battles：對戰雙方讀得到（收到的戰帖、等對方應戰的那幾場）。
+    // 裡面只有暱稱、分數和狀態；題目和作答放在 battleSecrets
+    match /battles/{id} {
+      allow read: if request.auth != null
+        && (resource.data.a == request.auth.uid || resource.data.b == request.auth.uid);
+      allow write: if false;
+    }
+    // 題目、選項順序和開始時間。開放讀的話，應戰的人能先看到題目再按開始
+    match /battleSecrets/{id} {
+      allow read, write: if false;
+    }
+
     // 每日提醒的狀態（見 src/lib/reminders.ts 的 reportStatus）。
     //
     // 提醒是手機本機排程，後端沒有任何發送紀錄，後台要知道「今天有沒有發」只能靠手機自己講。

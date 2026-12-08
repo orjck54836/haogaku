@@ -11,6 +11,8 @@ import { createHash } from 'crypto';
 import { generateLesson, GenKind } from './lessonGen';
 import { askJSON, chatSchema, chatReplySchema, chatCoachSchema, reportSchema, exampleSchema, quizSchema } from './claude';
 import { SCENARIOS, SCENARIO_BY_TITLE, ScenarioDef } from './scenarios';
+// 排名賽（見 arena.ts）。放在獨立檔案：裡面是純函式為主，拆開才能在本機直接試
+export { battleStart, battleSubmit, battleSweep } from './arena';
 
 initializeApp();
 const db = getFirestore();
@@ -1335,6 +1337,10 @@ export const purgeAccount = onCall(
     await attempt('ttsUsage', () => db.doc(`ttsUsage/${uid}`).delete());
     await attempt('entitlements', () => db.doc(`entitlements/${uid}`).delete());
     await attempt('reminderStatus', () => db.doc(`reminderStatus/${uid}`).delete());
+    // 排名賽：公開的積分和私人的戰績。battles 本身留著——那也是對手的紀錄，
+    // 而裡面只有暱稱和分數，帳號刪了之後對不回任何人
+    await attempt('arena', () => db.doc(`arena/${uid}`).delete());
+    await attempt('arenaLog', () => db.doc(`arenaLog/${uid}`).delete());
 
     // costs 的 id 是 `${uid}_${日期}`，一個人有好幾筆。
     // 用 documentId 的範圍查詢掃出來—— 是 Firestore 慣用的「字串結尾」上界

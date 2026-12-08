@@ -38,6 +38,7 @@ import { scenarioById } from '../content/scenarios';
 import { PlanId, planById, guestLimits } from '../content/plans';
 import { SavedReport, addReport, trimReports, makeReport, retentionOf, fetchReports, pushReport, dropReport, pruneReports, ChatNote, addChatNote } from '../lib/reports';
 import type { ChatReport } from '../lib/ai';
+import type { PlacementResult } from '../lib/placement';
 
 /** 上完一堂課的成績。欄位名短：一個人最多存 50 筆，跟著整份 users 文件來回傳 */
 export type LessonResult = {
@@ -154,7 +155,15 @@ export type Progress = {
   jlpt: Record<string, boolean>;
   /** 拿過 XP 的題目。和上面分開存：只看 jlpt 的話「錯一次再對一次」就能重複拿分 */
   jlptXp: string[];
+  /** 最近一次程度測驗（見 lib/placement.ts）。沒測過是 null */
+  placement: PlacementResult | null;
+  /**
+   * 歷次測驗的詞彙量（新的在前，最多 MAX_PLACEMENT_LOG 筆）。
+   * 結果頁拿來講「比上次多了 400 字」：只給一個數字的話，重測看不出自己有在進步
+   */
+  placementLog: { at: number; vocab: number }[];
 };
+export const MAX_PLACEMENT_LOG = 10;
 
 export type Word = {
   ja: string; zh?: string; source: string; savedAt: number;
@@ -180,7 +189,7 @@ const emptyStore: Store = {
   profile: { onboarded: false, nickname: '', jaName: '', intro: '', photo: '', goal: 'travel', startLevel: 'L2', dailyGoal: 50, speechRate: 1.0, leaderboard: true, plan: 'free' },
   progress: { completed: [], xp: 0, streak: 0, lastDay: null, todayXp: { date: '', xp: 0 }, resume: null, chats: 0, aiRemaining: null, review: emptyReview, chatNotes: [], inbox: null, yuiWelcomed: false, yuiEventDay: null, yuiDailyDay: null, misses: [], lessonLog: [], quizDay: null,
     // 新的人先送一張：第一週最容易斷，斷在第三天的人幾乎不會再開始第二次
-    days: [], frozenDays: [], freezes: 1, checkins: 0, lastCheckin: null, omikuji: null, omikujiSeen: [], jlpt: {}, jlptXp: [] },
+    days: [], frozenDays: [], freezes: 1, checkins: 0, lastCheckin: null, omikuji: null, omikujiSeen: [], jlpt: {}, jlptXp: [], placement: null, placementLog: [] },
   words: [],
   reports: [],
 };
@@ -313,6 +322,8 @@ type DataCtx = Store & {
   streak: () => number;
   /** 日檢測驗答一題。回這次拿到的 XP（只有第一次答對才有） */
   answerJlpt: (qid: string, correct: boolean) => number;
+  /** 程度測驗做完。不給 XP：可以無限重測，給了就是刷分 */
+  savePlacement: (r: PlacementResult) => void;
   /** 今天簽到＝抽籤。已經簽過回 null（今天的結果在 progress.omikuji） */
   checkin: () => OmikujiDraw | null;
   checkedInToday: boolean;
@@ -963,6 +974,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
       }));
       return gain;
     },
+    savePlacement: r => {
+      withProgress(p => ({ ...p, placement: r,
+        placementLog: [{ at: r.at, vocab: r.vocab }, ...p.placementLog].slice(0, MAX_PLACEMENT_LOG) }));
+    },
     resetProgress: () => commit(s => ({ ...s, progress: emptyStore.progress })),
   };
 
@@ -978,6 +993,12 @@ function migrateLevel(p: Profile): Profile {
   if (old === 'L1') return { ...p, startLevel: 'L2' };
   if (old === 'L4') return { ...p, startLevel: 'L3' };
   return p;
+}
+
+function parsePlacement(x: any): PlacementResult | null {
+  if (!x || typeof x.at !== 'number' || typeof x.vocab !== 'number') return null;
+  if (!['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].includes(x.cefr)) return null;
+  return { at: x.at, vocab: x.vocab, cefr: x.cefr };
 }
 
 function merge(d: Partial<Store>): Store {
@@ -1014,6 +1035,11 @@ function merge(d: Partial<Store>): Store {
       // 日檢是後來才加的
       jlpt: d.progress?.jlpt && typeof d.progress.jlpt === 'object' ? d.progress.jlpt : {},
       jlptXp: Array.isArray(d.progress?.jlptXp) ? d.progress.jlptXp : [],
+      // 程度測驗是後來才加的。形狀不對就當沒測過，不要讓結果頁拿 undefined 去畫
+      placement: parsePlacement(d.progress?.placement),
+      placementLog: Array.isArray(d.progress?.placementLog)
+        ? d.progress.placementLog.filter((x: any) => x && typeof x.at === 'number' && typeof x.vocab === 'number').slice(0, MAX_PLACEMENT_LOG)
+        : [],
       // 存下來的剩餘次數是「上次呼叫 AI 當下」的，跨日或換手機就是錯的數字。
       // 一律當成還不知道，由 refreshQuota() 讀 usage/{uid} 補上——
       // 寧願先不顯示次數，也不要顯示一個錯的

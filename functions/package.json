@@ -6,6 +6,7 @@
     "node": "24"
   },
   "scripts": {
+    "prebuild": "cp ../src/content/vocabBank.ts src/vocabBank.ts",
     "build": "tsc",
     "deploy": "firebase deploy --only functions"
   },

@@ -47,6 +47,25 @@ export default function JlptScreen({ navigation }: StackProps<'Jlpt'>) {
       {/* 一句話一個 <T>：原始碼換行會變成半形空格 */}
       <T variant="small" color={t.sub} style={{ marginTop: space.sm }}>{'模擬題、必考單字、重點整理，每天新增。'}</T>
 
+      {/* 程度測驗：不知道該從哪一級開始的人，先測再選 */}
+      <Card tone="soft" tapId="日檢 程度測驗" accessibilityLabel="日語程度測驗" style={{ marginTop: space.lg }}
+        onPress={() => navigation.navigate('Placement', { from: 'jlpt' })}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+          <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: t.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
+            <Ionicons name="speedometer-outline" size={22} color={t.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <T variant="heading">{d.progress.placement ? `你的程度：${d.progress.placement.cefr}` : '不知道自己哪一級？'}</T>
+            <T variant="caption" color={t.sub} style={{ marginTop: 2 }}>
+              {d.progress.placement
+                ? `詞彙量約 ${d.progress.placement.vocab.toLocaleString()} 字 · 點一下重測`
+                : '20 題測出詞彙量、CEFR 等級和日檢對照'}
+            </T>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={t.faint} />
+        </View>
+      </Card>
+
       <View style={{ marginTop: space.xl }}>
         <FolderTabs items={jlptLevels.map(id => ({
           key: id, label: id, sub: `${questionsOf(id).length} 題`, on: id === lv,

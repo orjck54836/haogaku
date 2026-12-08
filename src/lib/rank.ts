@@ -158,6 +158,13 @@ export const JLPT_XP = 4;
  */
 export const QUIZ_XP = { right: 3, wrong: 1 } as const;
 
+/**
+ * 排名賽答對一題。對戰的題目會重複（題庫每帶只有十來個字），所以比日檢低一截；
+ * 一天最多發起 5 場、一場 10 題，最多 100 XP，再加上應戰的場數——
+ * 應戰的量由別人的 5 場上限擋著，刷不起來。分數以後端對過的為準，不看手機自己算的
+ */
+export const ARENA_XP = 2;
+
 /** 難度係數給畫面用的標籤：1.6 → 「XP ×1.6」。係數 1 的不顯示，免得每張卡都掛一個 */
 export function weightLabel(w: number): string | null {
   return w > 1 ? `XP ×${w}` : null;
