@@ -5,10 +5,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
 import { T, Card, Pill, Button, Rule, Avatar, Segmented } from '../ui';
 import ArenaPanel from '../ui/ArenaPanel';
+import CefrTag from '../ui/CefrTag';
 import { StackProps } from '../navigation';
 import { RankSeal } from '../ui/RankSeal';
 import { PageHeader } from '../ui/brand';
 import { useTheme, space, radius, fonts } from '../theme';
+import { Pressable } from '../ui/Tap';
 import { useData, LeaderRow } from '../state/data';
 import { useAuth } from '../state/auth';
 import { rankOf, rankState } from '../lib/rank';
@@ -26,7 +28,7 @@ const TOP_N = 100;
  * 做獎台會讓第 4 名之後的人覺得自己不存在。一視同仁的列表加上
  * 「你在這裡」的高亮，對長期學習的動機比較友善。
  */
-export default function LeaderboardScreen({ route }: StackProps<'Leaderboard'>) {
+export default function LeaderboardScreen({ route, navigation }: StackProps<'Leaderboard'>) {
   const t = useTheme();
   const d = useData();
   const { user } = useAuth();
@@ -84,7 +86,7 @@ export default function LeaderboardScreen({ route }: StackProps<'Leaderboard'>) 
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.primary} />}>
         <PageHeader ja="ランキング" title="學習排行榜"
-          subtitle={tab === 'xp' ? `依累積 XP 排名，前 ${TOP_N} 名。下拉可以更新` : '一對一單字對戰，贏了積分上升。下拉可以更新'} />
+          subtitle={tab === 'xp' ? `依累積 XP 排名，前 ${TOP_N} 名。下拉可以更新` : '兩週一季的單字對戰，贏程度比你高的是下剋上，季末勝點前三拿金銀銅牌。下拉可以更新'} />
 
         <View style={{ marginTop: space.xl }}>
           <Segmented value={tab} onChange={setTab}
@@ -105,6 +107,19 @@ export default function LeaderboardScreen({ route }: StackProps<'Leaderboard'>) 
               <T variant="caption" color={t.sub}>XP · Lv.{me.rank.n}</T>
             </View>
           </View>
+          {/* 自己的實力。沒測過的人在這裡最有感：下面每個人名字旁邊都掛著程度，只有他是「未測」 */}
+          <Pressable tapId="排行榜｜我的程度" accessibilityRole="button" accessibilityLabel="日語程度測驗"
+            onPress={() => navigation.navigate('Placement', { from: 'leaderboard' })}
+            style={({ pressed }) => ({ marginTop: space.md, paddingTop: space.md, borderTopWidth: 1, borderTopColor: t.line,
+              flexDirection: 'row', alignItems: 'center', gap: space.sm, opacity: pressed ? 0.6 : 1 })}>
+            <T variant="caption" color={t.sub}>我的實力</T>
+            <CefrTag cefr={d.progress.placement?.cefr} />
+            <T variant="caption" color={d.progress.placement ? t.faint : t.primary}
+              style={{ flex: 1, textAlign: 'right', fontWeight: d.progress.placement ? '400' : '700' }}>
+              {d.progress.placement ? '再測一次' : '去測驗，20 題約 3 分鐘'}
+            </T>
+            <Ionicons name="chevron-forward" size={14} color={t.faint} />
+          </Pressable>
           {!d.profile.leaderboard ? (
             <View style={{ marginTop: space.md }}>
               <T variant="caption" color={t.sub}>
@@ -172,6 +187,7 @@ function LeaderItem({ row, place, isMe }: { row: LeaderRow; place: number; isMe:
       <View style={{ flex: 1 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <T variant="heading" numberOfLines={1} style={{ flexShrink: 1 }}>{row.name}</T>
+          <CefrTag cefr={row.cefr} />
           {isMe ? <Pill label="你" color={t.primary} bg="#FFFFFF" /> : null}
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: 1 }}>

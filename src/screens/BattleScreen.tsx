@@ -8,7 +8,11 @@ import { useData } from '../state/data';
 import { track } from '../lib/analytics';
 import { StackProps } from '../navigation';
 import { vocabById } from '../content/vocabBank';
-import { ARENA_XP } from '../lib/rank';
+import { ARENA_XP, GEKOKUJO_XP } from '../lib/rank';
+import CefrTag from '../ui/CefrTag';
+import { levelGap, effectiveGap, seasonPoints } from '../content/arenaRules';
+import PhotoBlock from '../ui/PhotoBlock';
+import { uiPhotos } from '../ui/images';
 import {
   startBattle, submitBattle, battleError, invalidateIncoming, BattleQuestion, SubmitResult, SECONDS_PER_Q,
 } from '../lib/arena';
@@ -27,7 +31,11 @@ type Phase = 'intro' | 'loading' | 'quiz' | 'sending' | 'done' | 'error';
 export default function BattleScreen({ route, navigation }: StackProps<'Battle'>) {
   const t = useTheme();
   const d = useData();
-  const { opponent, battleId, oppName, theirScore } = route.params;
+  const { opponent, battleId, oppName, theirScore, myCefr, oppCefr, myRating, oppRating } = route.params;
+  /** 對方等級 − 自己等級，已經照積分修正過。沒帶等級就不預告（舊的入口） */
+  const gap = myCefr !== undefined && oppCefr !== undefined
+    ? (myRating !== undefined && oppRating !== undefined ? effectiveGap(myCefr, oppCefr, myRating, oppRating) : levelGap(myCefr, oppCefr))
+    : null;
   const name = opponent?.name ?? oppName ?? '對手';
   const responding = !!battleId;
 
@@ -86,11 +94,12 @@ export default function BattleScreen({ route, navigation }: StackProps<'Battle'>
       const r = await submitBattle(id, all);
       invalidateIncoming();
       // XP 照後端對過的分數給，不照手機自己算的
-      const gain = r.score * ARENA_XP;
+      // 下剋上的 XP 看後端回的級數（開戰時鎖定的等級算的），不看畫面上預告的
+      const gain = r.score * ARENA_XP + (r.gek ?? 0) * GEKOKUJO_XP;
       if (gain) d.addXp(gain);
       setXp(gain);
       setResult(r);
-      track('battle_submit', { side: r.side, score: r.score, ...(r.outcome ? { outcome: r.outcome } : {}) });
+      track('battle_submit', { side: r.side, score: r.score, ...(r.outcome ? { outcome: r.outcome } : {}), ...(r.gek ? { gek: r.gek } : {}) });
       setPhase('done');
     } catch (e) {
       setError(battleError(e));
@@ -104,8 +113,9 @@ export default function BattleScreen({ route, navigation }: StackProps<'Battle'>
         <T variant="kana" color={t.faint}>ランクマッチ</T>
         <T variant="display" style={{ marginTop: 2 }}>{responding ? '應戰' : '發起挑戰'}</T>
         {/* 對手和（應戰時）要超過的分數：整頁唯一的飽和色 */}
-        <View style={{ backgroundColor: t.primary, borderRadius: radius.xl, padding: space.xl, marginTop: space.xl }}>
-          <T variant="caption" color="rgba(255,255,255,0.7)">對手</T>
+        <View style={{ marginTop: space.xl }}>
+        <PhotoBlock photo={uiPhotos.arena} tint={t.primary} opacity={0.8} style={{ padding: space.xl }}>
+          <T variant="caption" color="rgba(255,255,255,0.75)">對手</T>
           <T variant="title" color="#FFFFFF" style={{ marginTop: 2 }} numberOfLines={1}>{name}</T>
           {responding && theirScore !== undefined ? (
             <T variant="heading" color="#FFFFFF" style={{ marginTop: space.md }}>{`他答對了 ${theirScore} / 10，超過他就贏`}</T>
@@ -114,7 +124,10 @@ export default function BattleScreen({ route, navigation }: StackProps<'Battle'>
               {'你先答，對方 3 天內回來答同一套題，兩邊都答完才出結果。'}
             </T>
           )}
+        </PhotoBlock>
         </View>
+        {/* 開打前就講這場值多少：下剋上的甜頭要在按「開始」之前看到，才會有人往上挑戰 */}
+        {gap !== null ? <RewardPreview gap={gap} myCefr={myCefr!} oppCefr={oppCefr!} /> : null}
         <Card tone="soft" style={{ marginTop: space.xl, gap: space.md }}>
           <Line icon="list-outline" text="10 題單字，看假名選中文意思，越後面越難" />
           <Line icon="timer-outline" text={`每題 ${SECONDS_PER_Q} 秒，時間到算答錯`} />
@@ -156,7 +169,7 @@ export default function BattleScreen({ route, navigation }: StackProps<'Battle'>
 
   if (phase === 'done' && result) {
     const settled = !!result.outcome;
-    const title = !settled ? '已送出！' : result.outcome === 'win' ? '你贏了！' : result.outcome === 'loss' ? '這場輸了' : '平手';
+    const title = !settled ? '已送出！' : result.gek ? '下剋上！' : result.outcome === 'win' ? '你贏了！' : result.outcome === 'loss' ? '這場輸了' : '平手';
     return (
       <Screen edges={['bottom']}>
         <View style={{ backgroundColor: settled && result.outcome !== 'win' ? t.shell : t.primary, borderRadius: radius.xl, padding: space.xl }}>
@@ -182,11 +195,13 @@ export default function BattleScreen({ route, navigation }: StackProps<'Battle'>
             <Pill icon={result.delta! >= 0 ? 'arrow-up' : 'arrow-down'} label={`${result.delta! >= 0 ? '+' : ''}${result.delta}`}
               color={result.delta! >= 0 ? t.success : t.danger} bg={result.delta! >= 0 ? t.successSoft : t.dangerSoft} />
           </Card>
-        ) : (
+        ) : null}
+        {settled && result.sp !== undefined ? <SeasonGain r={result} /> : null}
+        {!settled ? (
           <T variant="small" color={t.sub} style={{ marginTop: space.lg }}>
-            {`${name} 下次打開 App 會看到你的戰帖。他 3 天內應戰就會出結果，沒應戰這場不計分。`}
+            {`${name} 下次打開 App 會看到你的戰帖。他 3 天內應戰就會出結果，沒應戰這場不計分。勝點和下剋上在結算時一起算。`}
           </T>
-        )}
+        ) : null}
         {xp ? <View style={{ flexDirection: 'row', marginTop: space.lg }}>
           <Pill icon="flash" label={`+${xp} XP`} color="#231A08" bg={t.gold} />
         </View> : null}
@@ -262,5 +277,80 @@ function Line({ icon, text }: { icon: keyof typeof Ionicons.glyphMap; text: stri
       <Ionicons name={icon} size={18} color={t.primary} style={{ marginTop: 1 }} />
       <T variant="small" color={t.ink} style={{ flex: 1 }}>{text}</T>
     </View>
+  );
+}
+
+/** 開打前的獎勵預告：贏／平／輸各拿幾個勝點，對上比自己高級的標「下剋上」 */
+function RewardPreview({ gap, myCefr, oppCefr }: { gap: number; myCefr: string; oppCefr: string }) {
+  const t = useTheme();
+  const rows: { label: string; sp: number; color: string }[] = [
+    { label: '贏', sp: seasonPoints('win', gap, 1), color: t.success },
+    { label: '平', sp: seasonPoints('draw', gap, 0), color: t.sub },
+    { label: '輸', sp: seasonPoints('loss', gap, 0), color: t.danger },
+  ];
+  const untested = !myCefr || !oppCefr;
+  // 等級有差、但被積分抵銷了：要講原因，不然看到兩張不同的等級卻照同級算會以為壞了
+  const raw = levelGap(myCefr, oppCefr);
+  const note = untested ? `${!myCefr ? '你' : '對方'}還沒做程度測驗，這場照同級算：贏 3 點。測過才有下剋上加成`
+    : raw > 0 && gap === 0 ? '你的等級比對方低，但積分比他高：實際打起來你比較強，這場照同級算'
+    : raw < 0 && gap === 0 ? '對方等級比你低，但積分比你高：這場照同級算，贏了一樣 3 點'
+    : gap > 0 ? `對方高你 ${gap} 級：贏了就是下剋上，勝點加倍、另加 ${gap * GEKOKUJO_XP} XP；輸了也有 1 點`
+    : gap < 0 ? `對方低你 ${-gap} 級：贏了勝點比較少，專挑程度低的刷不划算`
+    : '同級對決：贏 3 點，連勝 3 場以上每場再 +1';
+  return (
+    <Card style={{ marginTop: space.xl }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+        <View style={{ alignItems: 'center', gap: 4 }}>
+          <T variant="caption" color={t.faint}>你</T>
+          <CefrTag cefr={myCefr} />
+        </View>
+        <View style={{ flex: 1, alignItems: 'center' }}>
+          {gap > 0 ? <Pill label="下剋上" icon="flame" color="#FFFFFF" bg={t.primary} />
+            : <T variant="heading" color={t.faint}>vs</T>}
+        </View>
+        <View style={{ alignItems: 'center', gap: 4 }}>
+          <T variant="caption" color={t.faint}>對手</T>
+          <CefrTag cefr={oppCefr} />
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.lg }}>
+        {rows.map(r => (
+          <View key={r.label} style={{ flex: 1, alignItems: 'center', paddingVertical: space.sm, borderRadius: radius.md, backgroundColor: t.surface2 }}>
+            <T variant="caption" color={r.color} style={{ fontWeight: '800' }}>{r.label}</T>
+            <T style={{ fontSize: 18, fontWeight: '800' }} color={t.ink}>{`+${r.sp}`}</T>
+            <T variant="caption" color={t.faint}>勝點</T>
+          </View>
+        ))}
+      </View>
+      <T variant="caption" color={t.sub} style={{ marginTop: space.md }}>{note}</T>
+    </Card>
+  );
+}
+
+/** 結算後的賽季收穫：勝點、下剋上、連勝 */
+function SeasonGain({ r }: { r: SubmitResult }) {
+  const t = useTheme();
+  const lines: { icon: keyof typeof Ionicons.glyphMap; text: string; hot?: boolean }[] = [];
+  if (r.gek) lines.push({ icon: 'flame', text: `贏了比你高 ${r.gek} 級的對手，勝點加倍、另加 ${r.gek * GEKOKUJO_XP} XP`, hot: true });
+  if (r.outcome === 'loss' && r.sp) lines.push({ icon: 'shield-checkmark', text: '輸給比你高級的對手，敢挑戰也有 1 點' });
+  if ((r.streak ?? 0) >= 2) lines.push({ icon: 'trending-up', text: `${r.streak} 連勝${(r.streak ?? 0) >= 3 ? '，每場多 1 點' : '，再贏一場開始每場多 1 點'}` });
+  return (
+    <Card tone="soft" style={{ marginTop: space.lg }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+        <View style={{ flex: 1 }}>
+          <T variant="caption" color={t.faint}>{`第 ${r.season ?? ''} 季勝點`}</T>
+          <T variant="heading">{`${r.seasonSp ?? 0} 點`}</T>
+        </View>
+        <Pill label={`+${r.sp ?? 0}`} color="#231A08" bg={t.gold} />
+      </View>
+      {lines.length ? <View style={{ marginTop: space.md, gap: space.sm }}>
+        {lines.map(l => (
+          <View key={l.text} style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
+            <Ionicons name={l.icon} size={16} color={l.hot ? t.primary : t.sub} style={{ marginTop: 1 }} />
+            <T variant="small" color={l.hot ? t.primary : t.ink} style={{ flex: 1, fontWeight: l.hot ? '700' : '400' }}>{l.text}</T>
+          </View>
+        ))}
+      </View> : null}
+    </Card>
   );
 }

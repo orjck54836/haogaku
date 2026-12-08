@@ -135,6 +135,11 @@ export const categoryPhotos: Partial<Record<CategoryId, number>> = {
 export const uiPhotos = {
   coach: require('../../assets/ui/coach.jpg'),
   review: require('../../assets/ui/review.jpg'),
+  // 下面兩張借主題的照片，不另外找：意象剛好對得上，而且已經照 CREDITS 的規則審過
+  /** 程度測驗：堆疊的舊書（慣用句那張）——量的就是「認得多少字」 */
+  placement: require('../../assets/topics/idioms.jpg'),
+  /** 排名賽：空地上面對面的兩張椅子（表達意見那張）——一對一 */
+  arena: require('../../assets/topics/opinions.jpg'),
 };
 
 /**

@@ -221,6 +221,11 @@ export type LeaderRow = {
   lv: number;
   streak: number;
   lessons: number;
+  /**
+   * 程度測驗的 CEFR（A1〜C2），沒測過是空字串。
+   * 選填：這個欄位加進來之前推上去的那筆沒有它，一樣當「未測」
+   */
+  cefr?: string;
   updatedAt: number;
 };
 
@@ -243,6 +248,7 @@ function leaderRow(uid: string, s: Store): Omit<LeaderRow, 'uid'> {
     // 用畫面上的那個數字：存著的 streak 斷了也不會自己歸零，榜上會一直掛著三個月前的火
     streak: liveStreak(s.progress, today()),
     lessons: s.progress.completed.filter(id => !isReadingLesson(id)).length,
+    cefr: s.progress.placement?.cefr ?? '',
     updatedAt: Date.now(),
   };
 }

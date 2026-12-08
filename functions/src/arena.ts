@@ -3,6 +3,9 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { getFirestore, Firestore, Transaction } from 'firebase-admin/firestore';
 import { randomBytes } from 'crypto';
 import { vocabById, vocabOfBand } from './vocabBank';
+import {
+  effectiveGap, seasonPoints, gekokujoOf, seasonOf, SEASON_MIN_GAMES, MEDALS, densePlaces, Badge, Outcome as SideOutcome,
+} from './arenaRules';
 
 /**
  * 排名賽：非同步的一對一單字對戰。
@@ -26,6 +29,15 @@ import { vocabById, vocabOfBand } from './vocabBank';
  * 開始時間都只存在 `battleSecrets`（client 讀不到），分數一律由這裡算。
  * 題庫在手機的 bundle 裡也有（程度測驗要用），所以擋不住「寫程式查表作答」，
  * 擋的是「直接送一個 10 分上來」。
+ *
+ * ## 下剋上、勝點、賽季（規則在 arenaRules.ts，手機共用同一份）
+ *
+ * 積分（Elo）跨季延續；勝點決定賽季名次，每兩週歸零。
+ * 贏比自己語言等級（CEFR）高的人是「下剋上」，勝點加倍以上；輸給高級的也有 1 點。
+ * 雙方等級在**發起挑戰那一刻**抄進 battles（aCefr／bCefr），結算只看這兩格：
+ * CEFR 是手機自己寫的，開打後才去改程度不能影響這一場。
+ * 另外等級低、積分也不比對方高才算下剋上（effectiveGap）：故意把測驗考低的人贏一場就失效。
+ * 換季後第一次每日排程把上一季的金銀銅發下去（`settleSeason`），同分並列。
  *
  * 這支檔和 index.ts 分開放：index.ts 一載入就初始化 firebase-admin，
  * 而這裡的出題、對答案、Elo 都是純函式，拆開才能在本機直接試。
@@ -129,15 +141,49 @@ type RecentRow = {
   /** waiting：等對方應戰；expired：對方沒應戰，不計分 */
   result: 'win' | 'loss' | 'draw' | 'waiting' | 'expired';
   my: number; their: number | null; delta: number; at: number;
+  /** 這場拿到的勝點、下剋上了幾級（這兩個欄位加進來之前的紀錄沒有） */
+  sp?: number; gek?: number;
 };
-type ArenaLog = {
+/** 一季的成績。換季時整份搬進 prev，給結算用（換季後、結算前那幾個小時打的場次不能蓋掉上一季） */
+type SeasonStats = { season: number; sp: number; sw: number; sl: number; sd: number; gek: number };
+type ArenaLog = SeasonStats & {
   rating: number; w: number; l: number; d: number;
   startDay: string; starts: number;
+  /** 目前連勝幾場，跨季延續 */
+  streak: number;
+  prev: SeasonStats | null;
+  badges: Badge[];
   recent: RecentRow[];
 };
 
-const emptyLog = (): ArenaLog => ({ rating: START_RATING, w: 0, l: 0, d: 0, startDay: '', starts: 0, recent: [] });
+const emptySeason = (season: number): SeasonStats => ({ season, sp: 0, sw: 0, sl: 0, sd: 0, gek: 0 });
+const emptyLog = (): ArenaLog => ({ rating: START_RATING, w: 0, l: 0, d: 0, startDay: '', starts: 0, streak: 0,
+  ...emptySeason(0), prev: null, badges: [], recent: [] });
 const readLog = (x: FirebaseFirestore.DocumentData | undefined): ArenaLog => ({ ...emptyLog(), ...(x ?? {}) });
+
+/** 換季了就把這季成績歸零、舊的搬進 prev。沒換季原樣回傳 */
+export function rollSeason<L extends SeasonStats & { prev: SeasonStats | null }>(log: L, now: number): L {
+  const cur = seasonOf(now);
+  if (log.season === cur) return log;
+  const { season, sp, sw, sl, sd, gek } = log;
+  // season 0 是還沒打過任何一季，沒有東西好搬
+  return { ...log, ...emptySeason(cur), prev: season ? { season, sp, sw, sl, sd, gek } : log.prev };
+}
+
+/** 一方打完這場之後的紀錄。gap = 對方等級 − 自己等級（effectiveGap，已經考慮積分） */
+export function applyResult(log: ArenaLog, res: SideOutcome, gap: number, ratingDelta: number, now: number) {
+  const l = rollSeason(log, now);
+  const streak = res === 'win' ? l.streak + 1 : res === 'loss' ? 0 : l.streak;
+  const sp = seasonPoints(res, gap, streak);
+  const gek = gekokujoOf(res, gap);
+  const next: ArenaLog = {
+    ...l, rating: l.rating + ratingDelta, streak,
+    w: l.w + (res === 'win' ? 1 : 0), l: l.l + (res === 'loss' ? 1 : 0), d: l.d + (res === 'draw' ? 1 : 0),
+    sp: l.sp + sp, sw: l.sw + (res === 'win' ? 1 : 0), sl: l.sl + (res === 'loss' ? 1 : 0), sd: l.sd + (res === 'draw' ? 1 : 0),
+    gek: l.gek + (gek ? 1 : 0),
+  };
+  return { next, sp, gek };
+}
 
 function upsertRecent(list: RecentRow[], row: RecentRow): RecentRow[] {
   return [row, ...list.filter(r => r.id !== row.id)].slice(0, RECENT);
@@ -153,7 +199,10 @@ function writePublic(tx: Transaction, uid: string, log: ArenaLog, leader: Fireba
   tx.set(ref, {
     name: String(leader.name ?? '學習者').slice(0, 12), jaName: String(leader.jaName ?? '').slice(0, 12),
     photo: String(leader.photo ?? '').slice(0, 500),
-    rating: log.rating, w: log.w, l: log.l, d: log.d, updatedAt: Date.now(),
+    rating: log.rating, w: log.w, l: log.l, d: log.d,
+    season: log.season, sp: log.sp, sw: log.sw, sl: log.sl, sd: log.sd, gek: log.gek,
+    streak: log.streak, prev: log.prev, badges: log.badges.slice(-30),
+    updatedAt: Date.now(),
   });
 }
 
@@ -222,6 +271,8 @@ export const battleStart = onCall(opts, async req => {
     a: uid, b: opp,
     aName: String(md.name ?? '學習者'), bName: String(td.name ?? '學習者'),
     aPhoto: String(md.photo ?? ''), bPhoto: String(td.photo ?? ''),
+    // 雙方等級鎖在開戰這一刻（理由見檔頭）。沒測過是空字串
+    aCefr: String(md.cefr ?? ''), bCefr: String(td.cefr ?? ''),
     status: 'pending', createdAt: now, expiresAt: now + TTL_MS,
   });
   batch.set(db().doc(`battleSecrets/${bid}`), { items, aStart: now });
@@ -276,24 +327,29 @@ export const battleSubmit = onCall(opts, async req => {
     const aLog = readLog(aLogSnap.data()), bLog = readLog(bLogSnap.data());
     const outcome = decide(bd.aScore, bd.aMs, score, ms);
     const delta = eloDelta(aLog.rating, bLog.rating, outcome);
-    const aNext: ArenaLog = { ...aLog, rating: aLog.rating + delta,
-      w: aLog.w + (outcome === 'a' ? 1 : 0), l: aLog.l + (outcome === 'b' ? 1 : 0), d: aLog.d + (outcome === 'draw' ? 1 : 0),
-      recent: upsertRecent(aLog.recent, { id, opp: bd.b, oppName: bd.bName, at: now, delta, my: bd.aScore, their: score,
-        result: outcome === 'a' ? 'win' : outcome === 'b' ? 'loss' : 'draw' }) };
-    const bNext: ArenaLog = { ...bLog, rating: bLog.rating - delta,
-      w: bLog.w + (outcome === 'b' ? 1 : 0), l: bLog.l + (outcome === 'a' ? 1 : 0), d: bLog.d + (outcome === 'draw' ? 1 : 0),
-      recent: upsertRecent(bLog.recent, { id, opp: bd.a, oppName: bd.aName, at: now, delta: -delta, my: score, their: bd.aScore,
-        result: outcome === 'b' ? 'win' : outcome === 'a' ? 'loss' : 'draw' }) };
+    const aRes: SideOutcome = outcome === 'a' ? 'win' : outcome === 'b' ? 'loss' : 'draw';
+    const bRes: SideOutcome = outcome === 'b' ? 'win' : outcome === 'a' ? 'loss' : 'draw';
+    // 等級差用開戰時鎖定的（理由見檔頭）。這個欄位加上之前開的場次沒有，退回排行榜上現在的
+    const aCefr = bd.aCefr ?? aLeader.data()?.cefr, bCefr = bd.bCefr ?? bLeader.data()?.cefr;
+    // 積分也要比對方低才算下剋上（理由見 arenaRules 的 effectiveGap）
+    const gapA = effectiveGap(aCefr, bCefr, aLog.rating, bLog.rating);
+    const A = applyResult(aLog, aRes, gapA, delta, now);
+    const B = applyResult(bLog, bRes, -gapA, -delta, now);
+    A.next.recent = upsertRecent(aLog.recent, { id, opp: bd.b, oppName: bd.bName, at: now, delta, my: bd.aScore, their: score,
+      result: aRes, sp: A.sp, gek: A.gek });
+    B.next.recent = upsertRecent(bLog.recent, { id, opp: bd.a, oppName: bd.aName, at: now, delta: -delta, my: score, their: bd.aScore,
+      result: bRes, sp: B.sp, gek: B.gek });
 
     tx.update(ref, { status: 'done', bScore: score, bMs: ms, winner: outcome, aDelta: delta, bDelta: -delta,
-      aRating: aNext.rating, bRating: bNext.rating, doneAt: now });
+      aRating: A.next.rating, bRating: B.next.rating, aSp: A.sp, bSp: B.sp, aGek: A.gek, bGek: B.gek, doneAt: now });
     tx.update(sref, { bPicks: picks });
-    tx.set(aLogRef, aNext);
-    tx.set(bLogRef, bNext);
-    writePublic(tx, bd.a, aNext, aLeader.data());
-    writePublic(tx, bd.b, bNext, bLeader.data());
-    return { side, score, ms, theirScore: bd.aScore, theirMs: bd.aMs, outcome: outcome === 'b' ? 'win' : outcome === 'a' ? 'loss' : 'draw',
-      delta: -delta, rating: bNext.rating };
+    tx.set(aLogRef, A.next);
+    tx.set(bLogRef, B.next);
+    writePublic(tx, bd.a, A.next, aLeader.data());
+    writePublic(tx, bd.b, B.next, bLeader.data());
+    return { side, score, ms, theirScore: bd.aScore, theirMs: bd.aMs, outcome: bRes,
+      delta: -delta, rating: B.next.rating,
+      sp: B.sp, gek: B.gek, streak: B.next.streak, seasonSp: B.next.sp, season: B.next.season };
   });
 });
 
@@ -341,6 +397,79 @@ export const battleSweep = onSchedule(
       await db().doc(`arena/${l.id}`).delete();
       hidden++;
     }
-    console.log(`battleSweep: 過期 ${expired}、放棄 ${abandoned}、退出排行榜 ${hidden}`);
+    const settled = await settleSeason(seasonOf(now) - 1);
+    console.log(`battleSweep: 過期 ${expired}、放棄 ${abandoned}、退出排行榜 ${hidden}、賽季結算 ${settled}`);
   },
 );
+
+/**
+ * 賽季排名：勝點高的在前，同分比這季下剋上次數、再比勝場（只影響顯示順序，名次看 densePlaces）。
+ * 至少打 SEASON_MIN_GAMES 場、而且有勝點才排得進來。
+ */
+export function rankSeason<R extends { st: SeasonStats; rating: number }>(rows: R[]): R[] {
+  return rows
+    .filter(r => r.st.sw + r.st.sl + r.st.sd >= SEASON_MIN_GAMES && r.st.sp > 0)
+    .sort((x, y) => y.st.sp - x.st.sp || y.st.gek - x.st.gek || y.st.sw - x.st.sw || y.rating - x.rating);
+}
+
+/** 拿牌的人和名次：勝點前三個分數，同分並列（理由見 arenaRules 的 MEDALS） */
+export function medalists<R extends { st: SeasonStats; rating: number }>(rows: R[]): (R & { place: number })[] {
+  const ranked = rankSeason(rows);
+  const places = densePlaces(ranked.map(r => r.st.sp));
+  return ranked.map((r, i) => ({ ...r, place: places[i] })).filter(r => r.place <= MEDALS);
+}
+
+/**
+ * 結算第 `season` 季：勝點前三個分數發金銀銅（同分並列），結果寫進 seasons/{季}（公開，畫面顯示上季得牌的人）。
+ * 徽章只在下一季顯示（badgeActive），紀錄不刪。
+ * 冪等：seasons/{季} 已經有 settledAt 就不再發，排程重跑或手動重跑都不會發兩次。
+ * 回傳發了幾枚，0 代表這季已經結算過或沒人夠資格。
+ */
+export async function settleSeason(season: number): Promise<number> {
+  if (season < 1) return 0;
+  const sref = db().doc(`seasons/${season}`);
+  if ((await sref.get()).data()?.settledAt) return 0;
+  // 上一季的成績可能還在本欄（換季後還沒打過），也可能已經被搬進 prev（換季後打過了）
+  const [cur, moved] = await Promise.all([
+    db().collection('arena').where('season', '==', season).get(),
+    db().collection('arena').where('prev.season', '==', season).get(),
+  ]);
+  const rows = new Map<string, { uid: string; st: SeasonStats; rating: number; name: string; photo: string }>();
+  for (const d of cur.docs) {
+    const x = d.data();
+    rows.set(d.id, { uid: d.id, st: { ...emptySeason(season), ...pickSeason(x) }, rating: x.rating ?? START_RATING, name: x.name ?? '', photo: x.photo ?? '' });
+  }
+  for (const d of moved.docs) {
+    const x = d.data();
+    rows.set(d.id, { uid: d.id, st: { ...emptySeason(season), ...pickSeason(x.prev) }, rating: x.rating ?? START_RATING, name: x.name ?? '', photo: x.photo ?? '' });
+  }
+  const top = medalists([...rows.values()]);
+
+  for (const r of top) {
+    const badge: Badge = { season, place: r.place };
+    await db().runTransaction(async tx => {
+      const logRef = db().doc(`arenaLog/${r.uid}`);
+      const pubRef = db().doc(`arena/${r.uid}`);
+      const [log, pub] = await Promise.all([tx.get(logRef), tx.get(pubRef)]);
+      const has = (xs: Badge[] | undefined) => (xs ?? []).some(b => b.season === season);
+      const lb: Badge[] = log.data()?.badges ?? [];
+      if (!has(lb)) tx.set(logRef, { badges: [...lb, badge] }, { merge: true });
+      if (pub.exists) {
+        const pb: Badge[] = pub.data()?.badges ?? [];
+        if (!has(pb)) tx.update(pubRef, { badges: [...pb, badge].slice(-30) });
+      }
+    });
+  }
+  await sref.set({
+    season, settledAt: Date.now(),
+    top: top.map(r => ({ uid: r.uid, name: String(r.name).slice(0, 12), photo: String(r.photo).slice(0, 500),
+      place: r.place, sp: r.st.sp, sw: r.st.sw, sl: r.st.sl, gek: r.st.gek })),
+  });
+  return top.length;
+}
+
+function pickSeason(x: any): Partial<SeasonStats> {
+  if (!x) return {};
+  const n = (v: unknown) => (typeof v === 'number' ? v : 0);
+  return { sp: n(x.sp), sw: n(x.sw), sl: n(x.sl), sd: n(x.sd), gek: n(x.gek) };
+}

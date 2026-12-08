@@ -93,14 +93,65 @@ export function estimateVocab(answers: PlacementAnswer[]): number {
  * 慣用的對應（N5≈A1、N4≈A2、N3≈B1、N2≈B2、N1≈C1）切。
  * 這只量詞彙，不量文法、聽力和口說——畫面上要講清楚。
  */
-export const CEFR_FLOOR: { cefr: Cefr; at: number; jlpt: string; desc: string }[] = [
-  { cefr: 'A1', at: 0, jlpt: 'N5', desc: '認得打招呼、數字、日常最常見的東西' },
-  { cefr: 'A2', at: 1500, jlpt: 'N4', desc: '旅行、購物、自我介紹的字都夠用' },
-  { cefr: 'B1', at: 3700, jlpt: 'N3', desc: '日常生活的話題大多跟得上' },
-  { cefr: 'B2', at: 6000, jlpt: 'N2', desc: '新聞、職場的字開始看得懂' },
-  { cefr: 'C1', at: 10000, jlpt: 'N1', desc: '論說文、書面語也難不倒你' },
-  { cefr: 'C2', at: 15000, jlpt: 'N1 以上', desc: '連母語者都要想一下的字你也認得' },
+export const CEFR_FLOOR: {
+  cefr: Cefr; at: number; jlpt: string; desc: string;
+  /** 列表標題用的短名。desc 太長，一行放不下 */
+  name: string;
+  /** 這一級做得到的事。寫成「看得懂／講得出」的具體場景，不寫「具備基礎能力」這種空話 */
+  can: string[];
+  /** 和下面一級差在哪。使用者最想知道的是「我再往上一級會變怎樣」，單看自己那格看不出來 */
+  vsPrev: string;
+}[] = [
+  { cefr: 'A1', name: '入門', at: 0, jlpt: 'N5', desc: '認得打招呼、數字、日常最常見的東西',
+    can: ['打招呼、自我介紹、數字、時間、價錢', '看得懂菜單和車站標示上最常見的字', '聽得懂放慢、一個字一個字說的簡單句子'],
+    vsPrev: '起點。句子還要一個字一個字拼，聽到一長串就跟不上。' },
+  { cefr: 'A2', name: '初級', at: 1500, jlpt: 'N4', desc: '旅行、購物、自我介紹的字都夠用',
+    can: ['點餐、購物、問路、搭車可以自己來', '看得懂簡單的通知、LINE 訊息', '講得出「為什麼」「想要怎樣」'],
+    vsPrev: '比 A1 多了「接得住對方回話」：不只把單字丟出去，能來回講兩三句。' },
+  { cefr: 'B1', name: '中級', at: 3700, jlpt: 'N3', desc: '日常生活的話題大多跟得上',
+    can: ['聊工作、興趣、過去的經驗', '讀得懂部落格、生活類文章（偶爾查字）', '日劇的日常對話抓得到大意'],
+    vsPrev: '比 A2 多了「沒準備的話題也能聊」：旅行用語之外的生活話題都跟得上，敬語還會用錯。' },
+  { cefr: 'B2', name: '中高級', at: 6000, jlpt: 'N2', desc: '新聞、職場的字開始看得懂',
+    can: ['新聞、會議的內容抓得到重點', '能用日文工作、寫正式的 email', '對社會、經濟這類抽象話題說出自己的意見'],
+    vsPrev: '比 B1 多了「正式場合」：新聞和職場的字看得懂，多數日本企業要求的就是這一級。' },
+  { cefr: 'C1', name: '高級', at: 10000, jlpt: 'N1', desc: '論說文、書面語也難不倒你',
+    can: ['報紙社論、論說文、小說都讀得下去', '依場合在敬語和口語之間切換', '慣用句、四字熟語大多認得'],
+    vsPrev: '比 B2 多了「書面語和言外之意」：看得懂繞著彎說的話，寫得出有條理的長文。' },
+  { cefr: 'C2', name: '精通', at: 15000, jlpt: 'N1 以上', desc: '連母語者都要想一下的字你也認得',
+    can: ['專業、文學、古風的字也認得', '用字量接近受過高等教育的母語者', '能分辨近義詞之間細微的語感差別'],
+    vsPrev: '比 C1 多了「冷僻字」：差別在母語者也少用的字，日常溝通上和 C1 幾乎看不出差異。' },
 ];
+
+/** 各級的詞彙量區間，說明頁要用（「1,500〜3,700 字」） */
+export function cefrRange(i: number) {
+  const lo = CEFR_FLOOR[i].at;
+  const hi = CEFR_FLOOR[i + 1]?.at;
+  return hi ? `${lo.toLocaleString()}〜${hi.toLocaleString()} 字` : `${lo.toLocaleString()} 字以上`;
+}
+
+/**
+ * 兩次測驗至少隔幾天。
+ *
+ * 原因有兩個：
+ * 1. 詞彙量幾天內不會有看得出來的變化，而 20 題的誤差約 ±35%——
+ *    隔天重測看到的差距幾乎全是運氣，「比上次少了 800 字」只會讓人洩氣。
+ * 2. 結果會掛在排行榜上。不限次數的話，可以一直重測到運氣好測出高一級為止。
+ * 第一次測不受限制；新手設定那一步也是第一次，不會被擋。
+ */
+export const RETEST_DAYS = 7;
+
+/** 下一次可以測的時間；沒測過回 0（現在就能測） */
+export const nextTestAt = (last: PlacementResult | null) =>
+  last ? last.at + RETEST_DAYS * 86_400_000 : 0;
+
+/** 「12/15（還有 5 天）」。已經可以測回 null */
+export function retestLabel(last: PlacementResult | null, now = Date.now()): string | null {
+  const at = nextTestAt(last);
+  if (at <= now) return null;
+  const d = new Date(at);
+  const days = Math.ceil((at - now) / 86_400_000);
+  return `${d.getMonth() + 1}/${d.getDate()}（還有 ${days} 天）`;
+}
 
 export function cefrOf(vocab: number) {
   let r = CEFR_FLOOR[0];

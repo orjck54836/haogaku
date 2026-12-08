@@ -10,6 +10,9 @@ import { useAuth } from '../state/auth';
  * 這裡只負責叫後端和讀那幾份唯讀的資料（arena、arenaLog、battles）。
  */
 
+export * from '../content/arenaRules';
+import { Badge, seasonOf } from '../content/arenaRules';
+
 export const START_RATING = 1000;
 /** 每題幾秒。後端的交卷期限（5 分鐘）是照 10 題 × 這個數字再留餘裕訂的，兩邊要一起改 */
 export const SECONDS_PER_Q = 12;
@@ -20,19 +23,56 @@ export type SubmitResult = {
   side: 'a' | 'b'; score: number; ms: number;
   /** 以下只有應戰方（結算的那一方）才有 */
   theirScore?: number; theirMs?: number; outcome?: 'win' | 'loss' | 'draw'; delta?: number; rating?: number;
+  /** 這場的勝點、下剋上幾級、目前連勝、這季累計勝點。舊後端沒有 */
+  sp?: number; gek?: number; streak?: number; seasonSp?: number; season?: number;
 };
 
-export type ArenaRow = { uid: string; name: string; jaName: string; photo: string; rating: number; w: number; l: number; d: number };
+/** 一季的成績 */
+export type SeasonStats = { season: number; sp: number; sw: number; sl: number; sd: number; gek: number };
+
+export type ArenaRow = {
+  uid: string; name: string; jaName: string; photo: string; rating: number; w: number; l: number; d: number;
+  /** 以下是賽季加進來之後才有的欄位，舊資料沒有 */
+  season?: number; sp?: number; sw?: number; sl?: number; sd?: number; gek?: number; streak?: number; badges?: Badge[];
+};
 export type RecentRow = {
   id: string; opp: string; oppName: string;
   result: 'win' | 'loss' | 'draw' | 'waiting' | 'expired';
   my: number; their: number | null; delta: number; at: number;
+  sp?: number; gek?: number;
 };
-export type ArenaLog = { rating: number; w: number; l: number; d: number; recent: RecentRow[] };
+export type ArenaLog = {
+  rating: number; w: number; l: number; d: number; recent: RecentRow[];
+  streak: number; badges: Badge[];
+  /** 本季成績。存著的 season 不是這一季的話（這季還沒打），一律當 0 */
+  cur: SeasonStats;
+};
+
+/**
+ * 這一季的成績。後端只在打完一場時才換季歸零，所以存著的可能還是上一季的——
+ * 直接拿來顯示，換季後的頭幾天每個人都會掛著上一季的勝點。
+ */
+export function currentSeason(x: Partial<SeasonStats> | undefined, now = Date.now()): SeasonStats {
+  const season = seasonOf(now);
+  if (!x || x.season !== season) return { season, sp: 0, sw: 0, sl: 0, sd: 0, gek: 0 };
+  return { season, sp: x.sp ?? 0, sw: x.sw ?? 0, sl: x.sl ?? 0, sd: x.sd ?? 0, gek: x.gek ?? 0 };
+}
+
+export type SeasonTop = { uid: string; name: string; photo: string; place: number; sp: number; sw: number; sl: number; gek: number };
+
+/** 某一季結算的前 10 名；還沒結算回 null */
+export async function fetchSeasonResult(season: number): Promise<SeasonTop[] | null> {
+  if (season < 1) return null;
+  const s = await getDoc(doc(db, 'seasons', String(season)));
+  const top = s.data()?.top;
+  return Array.isArray(top) ? top : null;
+}
 export type Battle = {
   id: string; a: string; b: string; aName: string; bName: string; aPhoto: string; bPhoto: string;
   status: 'pending' | 'open' | 'done' | 'expired' | 'abandoned';
   createdAt: number; expiresAt: number; aScore?: number; aMs?: number;
+  /** 開戰時鎖定的雙方等級（這兩格加上之前的場次沒有） */
+  aCefr?: string; bCefr?: string;
 };
 
 /** 後端的錯誤訊息是寫給使用者看的中文，直接拿來顯示；網路斷掉這種沒有訊息的才用通用句 */
@@ -61,8 +101,13 @@ export async function fetchArenaTop(n = 100): Promise<ArenaRow[]> {
 
 export async function fetchArenaLog(uid: string): Promise<ArenaLog> {
   const s = await getDoc(doc(db, 'arenaLog', uid));
-  const x = s.data() as Partial<ArenaLog> | undefined;
-  return { rating: x?.rating ?? START_RATING, w: x?.w ?? 0, l: x?.l ?? 0, d: x?.d ?? 0, recent: Array.isArray(x?.recent) ? x!.recent : [] };
+  const x = s.data() as any;
+  return {
+    rating: x?.rating ?? START_RATING, w: x?.w ?? 0, l: x?.l ?? 0, d: x?.d ?? 0,
+    recent: Array.isArray(x?.recent) ? x.recent : [],
+    streak: x?.streak ?? 0, badges: Array.isArray(x?.badges) ? x.badges : [],
+    cur: currentSeason(x),
+  };
 }
 
 /**

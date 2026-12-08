@@ -6,7 +6,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import {
   Screen, Sheet, T, Card, RoundButton, Pill, ProgressDots, ProgressBar,
-  SectionTitle, StationSign, Rule,
+  SectionTitle, StationSign, Rule, Button,
 } from '../ui';
 import { TopBar, WineCard, BrandFooter } from '../ui/brand';
 import { TopicThumb } from '../ui/seal';
@@ -32,10 +32,14 @@ import { askReminderOnReturn } from '../lib/reminders';
 import { isReadingLesson } from '../content/readings';
 import { jlptQuestions, jlptPoints, isNewJlpt } from '../content/jlpt';
 import { today } from '../lib/date';
-import { useIncomingCount } from '../lib/arena';
+import ChallengeCards from '../ui/ChallengeCards';
+import Glow from '../ui/Glow';
 
 /** 「新手三步」被按掉了。存手機不存 profile：理由同 follow.ts，這是提示狀態不是學習成果 */
 const STARTER_HIDDEN_KEY = 'starter-hidden-v1';
+/** 「去測程度」提示按「稍後」的時間。存時間不存旗標：沒測的人隔幾天要再看到一次 */
+const PLACEMENT_SNOOZE_KEY = 'placement-snooze-v1';
+const PLACEMENT_SNOOZE_MS = 3 * 86_400_000;
 
 function greeting() {
   const h = new Date().getHours();
@@ -70,7 +74,6 @@ export default function HomeScreen() {
   const tp = topicProgress(next.topic?.id ?? coll ?? 'basics', progress.completed);
   const goTab = (screen: string) => (nav as any).navigate('Tabs', { screen });
   const yui = useYuiInbox();
-  const battles = useIncomingCount();
   const jlptFresh = [...jlptPoints, ...jlptQuestions].some(x => isNewJlpt(x.added, today()));
   const todayReadDone = progress.completed.includes(readingLessonId(todayRead.id));
   const todayReadPhoto = photoFor(todayRead.photo);
@@ -94,9 +97,8 @@ export default function HomeScreen() {
     // 籤沒抽時整格換金色：它原本是深色殼裡的一條，搬進來之後要靠顏色維持「今天第一件事」的份量
     { kanji: '籤', label: '御神籤', badge: d.checkedInToday ? undefined : '抽', gold: !d.checkedInToday,
       onPress: () => nav.navigate('Omikuji') },
-    // 有人下戰帖時掛「戰」並直接開排名賽分頁：戰帖 3 天會過期，不能讓他自己去翻
-    { kanji: '榜', label: '排行榜', badge: battles ? '戰' : undefined,
-      onPress: () => nav.navigate('Leaderboard', battles ? { tab: 'arena' } : undefined) },
+    // 戰帖的標記搬到下面的排名賽卡上：這格只管 XP 榜，兩個入口各講各的
+    { kanji: '榜', label: '排行榜', onPress: () => nav.navigate('Leaderboard') },
   ];
 
   const open = () => next.lesson.kind === 'ai'
@@ -143,6 +145,24 @@ export default function HomeScreen() {
   ];
   const starterLeft = starter.filter(x => !x.done).length;
   const showStarter = !starterHidden && starterLeft > 0;
+  /**
+   * 沒測過程度的人在首頁看到的提示。排行榜上每個人名字旁邊都掛著實力，
+   * 沒測的人掛「未測」——這張卡把那件事講出來，給一個理由去測。
+   * 「稍後」只藏 3 天：藏一輩子的話，按掉的人就永遠不知道自己在榜上是「未測」。
+   * 起始值是藏著，讀完 AsyncStorage 才決定，免得一開首頁先閃一下再消失。
+   */
+  const [placementSnoozed, setPlacementSnoozed] = useState(true);
+  useEffect(() => {
+    AsyncStorage.getItem(PLACEMENT_SNOOZE_KEY)
+      .then(v => setPlacementSnoozed(!!v && Date.now() - Number(v) < PLACEMENT_SNOOZE_MS))
+      .catch(() => setPlacementSnoozed(false));
+  }, []);
+  const snoozePlacement = () => {
+    setPlacementSnoozed(true);
+    AsyncStorage.setItem(PLACEMENT_SNOOZE_KEY, String(Date.now())).catch(() => {});
+  };
+  const showPlacementHint = !d.progress.placement && !placementSnoozed;
+
   const hideStarter = () => {
     setStarterHidden(true);
     AsyncStorage.setItem(STARTER_HIDDEN_KEY, '1').catch(() => {});
@@ -222,6 +242,8 @@ export default function HomeScreen() {
               等第一堂課完成才出現——還沒有 XP 的時候叫人保存紀錄，他沒有東西可以保存 */}
           {a.isGuest && lessonsDone > 0 ? <BindCard placement="home" style={{ marginTop: space.md }} /> : null}
         </View> : null}
+        {showPlacementHint ? <PlacementHint style={{ marginBottom: space.md }}
+          onStart={() => nav.navigate('Placement', { from: 'home-hint' })} onLater={snoozePlacement} /> : null}
         {/* 功能一覽緊接在面板頂端：第一屏就要看得到 App 的全部家當。
             一張白卡包八格，而不是八塊各自帶陰影的磚——八個浮起來的東西擠在一起就是「雜」 */}
         <Card style={{ paddingVertical: space.lg, paddingHorizontal: space.sm }}>
@@ -231,6 +253,8 @@ export default function HomeScreen() {
             </View>
           ))}
         </Card>
+        {/* 程度測驗和排名賽：原本藏在二層沒人找得到，理由見 ChallengeCards */}
+        <ChallengeCards style={{ marginTop: space.md }} hidePlacement={showPlacementHint} />
 
         <SectionTitle title="為你推薦" ja="おすすめ" action="所有主題" onAction={() => goTab('Course')} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -space.xl }}
@@ -336,6 +360,34 @@ function FeatureTile({ kanji, label, onPress, badge, gold }: FeatureItem) {
       <Text style={{ marginTop: 7, fontSize: 12, fontWeight: '600', color: t.ink, letterSpacing: -0.2 }}
         numberOfLines={1}>{label}</Text>
     </Pressable>
+  );
+}
+
+/** 沒測過程度的人在首頁看到的提示卡。淺金底：首頁的飽和色已經給了「下一站」 */
+function PlacementHint({ onStart, onLater, style }: { onStart: () => void; onLater: () => void; style?: object }) {
+  const t = useTheme();
+  // 未測的人才看得到這張，所以一律發光：淡金底在白面板上本來就容易被當成一般說明滑過去
+  return (
+    <Glow on radius={radius.lg} style={style}>
+    <View style={{ backgroundColor: t.goldSoft, borderRadius: radius.lg, padding: space.lg }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+        <View style={{ width: 44, height: 44, borderRadius: radius.pill, backgroundColor: t.gold,
+          alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name="speedometer" size={22} color="#231A08" />
+        </View>
+        <View style={{ flex: 1 }}>
+          <T variant="heading" color={t.ink}>你的實力還是「未測」</T>
+          <T variant="caption" color={t.sub} style={{ marginTop: 2 }}>
+            {'排行榜上每個人都標著程度。20 題、約 3 分鐘，測出詞彙量和 A1〜C2'}
+          </T>
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.md }}>
+        <Button label="開始測驗" size="md" variant="dark" tapId="首頁｜測驗提示 開始" onPress={onStart} style={{ flex: 1 }} />
+        <Button label="稍後" size="md" variant="ghost" tapId="首頁｜測驗提示 稍後" onPress={onLater} />
+      </View>
+    </View>
+    </Glow>
   );
 }
 

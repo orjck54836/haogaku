@@ -121,6 +121,8 @@
 | `../ui/coach.jpg` | AI 教練 | 錄音室電容麥克風 | https://www.pexels.com/photo/3587476/ |
 | `../ui/review.jpg` | 複習 | 攤開的空白索引卡 | https://www.pexels.com/photo/268351/ |
 
+另外 `idioms.jpg`（舊書堆）兼作程度測驗的底圖、`opinions.jpg`（兩張對望的椅子）兼作排名賽的底圖，見 `images.ts` 的 `uiPhotos`。
+
 ## 挑圖的兩條硬規則
 
 每一張都是下載下來親眼看過才收的——搜尋頁的文字描述會漏，不能只看它。

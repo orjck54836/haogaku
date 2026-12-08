@@ -3,6 +3,7 @@ import { View, ScrollView, Dimensions, Image } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
+import { Pressable } from '../ui/Tap';
 import { Screen, T, Card, Button, ProgressBar, Eyebrow } from '../ui';
 import { topicPhotos } from '../ui/images';
 import CategoryChips, { CatFilter } from '../ui/CategoryChips';
@@ -11,9 +12,10 @@ import TopicCard from '../ui/TopicCard';
 import { PageHeader } from '../ui/brand';
 import { useTheme, space, radius, shadows } from '../theme';
 import { useData } from '../state/data';
-import { topicProgress, collectionMeta, foundationIds, fitsLevel, gridCategories, gridTopics } from '../content/curriculum';
+import { topicProgress, collectionMeta, foundationIds, fitsLevel, gridCategories, gridTopics, levelShort } from '../content/curriculum';
 import { Topic } from '../content/topics';
 import { LevelId } from '../content/types';
+import { suggestedLevel } from '../lib/placement';
 import { RootStack } from '../navigation';
 
 /**
@@ -96,6 +98,20 @@ export default function CourseScreen() {
           差別全在課程裡面，不講的話使用者會以為這兩格沒作用。 */}
       <View style={{ marginTop: space.xl }}>
         <LevelTabs value={profile.startLevel} onChange={v => setProfile({ startLevel: v })} />
+        {/* 「該選哪一階」是在這裡才會冒出來的問題，答案（程度測驗）就要擺在頁籤正下方 */}
+        <Pressable tapId="主題｜程度測驗" accessibilityRole="button" accessibilityLabel="日語程度測驗"
+          onPress={() => nav.navigate('Placement', { from: 'course' })}
+          style={({ pressed }) => ({ marginTop: space.md, flexDirection: 'row', alignItems: 'center', gap: space.sm,
+            paddingVertical: space.sm, paddingHorizontal: space.md, borderRadius: radius.pill,
+            backgroundColor: t.goldSoft, alignSelf: 'flex-start', opacity: pressed ? 0.7 : 1 })}>
+          <Ionicons name="speedometer" size={15} color={t.ink} />
+          <T variant="caption" color={t.ink} style={{ fontWeight: '700' }}>
+            {progress.placement
+              ? `你的程度 ${progress.placement.cefr} · 約 ${progress.placement.vocab.toLocaleString()} 字，建議${levelShort[suggestedLevel(progress.placement.cefr)]}`
+              : '不確定選哪一階？20 題測出你的程度'}
+          </T>
+          <Ionicons name="chevron-forward" size={14} color={t.sub} />
+        </Pressable>
       </View>
 
       {/* 語言基礎：橫向輪播，第二張露半邊 */}

@@ -88,6 +88,10 @@ export type RootStack = {
     battleId?: string;
     /** 應戰時：對方的名字和他答對幾題，開始前就講——有個要超過的數字比較想打 */
     oppName?: string; theirScore?: number;
+    /** 雙方語言等級（CEFR，沒測是空字串）：開打前預告「贏了拿幾個勝點、是不是下剋上」。沒帶就不預告 */
+    myCefr?: string; oppCefr?: string;
+    /** 雙方目前的積分：等級低但積分比對方高時不算下剋上（arenaRules 的 effectiveGap），預告要照同一條算 */
+    myRating?: number; oppRating?: number;
   };
 };
 export type Tabs = { Home: undefined; Course: undefined; Readings: undefined; AI: undefined; Words: undefined; Me: undefined };

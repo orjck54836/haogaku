@@ -22,6 +22,8 @@ import StreakCard from '../ui/StreakCard';
 import { planById } from '../content/plans';
 import { legalLinks } from '../content/links';
 import { loadAnalyticsChoice, setAnalyticsEnabled } from '../lib/analytics';
+import { useIncomingCount } from '../lib/arena';
+import { retestLabel } from '../lib/placement';
 
 /** 四個目標各配一張看得懂的照片：機場、區役所（留學手續）、會議室、KTV */
 const goalPhoto: Record<Goal, number> = {
@@ -75,6 +77,7 @@ export default function ProfileScreen() {
   useEffect(() => { loadAnalyticsChoice().then(setAnalyticsOn); }, []);
 
   const nav = useNavigation<NativeStackNavigationProp<RootStack>>();
+  const battles = useIncomingCount();
   const name = d.profile.nickname || a.user?.displayName || (a.isGuest ? '訪客' : a.user?.email?.split('@')[0]) || '學習者';
 
   // 這台機器能用的登入方式。Apple 登入只在 iOS 出現
@@ -194,9 +197,17 @@ export default function ProfileScreen() {
         <View style={{ paddingHorizontal: space.xl, paddingVertical: space.lg }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: space.md }}>
             <T variant="caption" color="rgba(255,255,255,0.55)" style={{ letterSpacing: 1 }}>段位</T>
-            <T variant="caption" color="rgba(255,255,255,0.55)">
-              {`日語程度 ${levelShort[d.profile.startLevel]}（${levelJlpt[d.profile.startLevel]}）`}
-            </T>
+            {/* 測驗結果掛在這裡：程度是看自己的時候最先找的東西，不能只藏在學習設定裡 */}
+            <Pressable tapId="我的｜程度測驗（頂部）" accessibilityRole="button" accessibilityLabel="日語程度測驗"
+              onPress={() => nav.navigate('Placement', { from: 'me-top' })} hitSlop={8}
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 4, opacity: pressed ? 0.6 : 1 })}>
+              <T variant="caption" color="rgba(255,255,255,0.75)">
+                {d.progress.placement
+                  ? `${levelShort[d.profile.startLevel]} · 測驗 ${d.progress.placement.cefr}`
+                  : `${levelShort[d.profile.startLevel]}（${levelJlpt[d.profile.startLevel]}）· 測程度`}
+              </T>
+              <Ionicons name="chevron-forward" size={12} color={t.gold} />
+            </Pressable>
           </View>
           <RankRow xp={d.progress.xp} onDark />
         </View>
@@ -223,28 +234,41 @@ export default function ProfileScreen() {
       </View>
 
       {/* 排行榜入口。原本只是段位標題右邊的一行小字，使用者反映會整個滑過去，
-          所以改成整張酒紅卡——這一頁上唯一的飽和色塊，掃過去不可能錯過 */}
-      <Pressable accessibilityRole="button" accessibilityLabel="查看學習排行榜"
-        onPress={() => nav.navigate('Leaderboard')}
-        style={({ pressed }) => ({
-          marginTop: space.md, backgroundColor: t.primary, borderRadius: radius.xl,
-          padding: space.lg, flexDirection: 'row', alignItems: 'center', gap: space.md,
-          opacity: pressed ? 0.88 : 1, transform: [{ scale: pressed ? 0.99 : 1 }],
-          // 入口卡要浮起來才看得出可以點；陰影用酒紅自己的顏色，灰影壓在飽和色下面會髒
-          ...tintedShadow(t.primary),
-        })}>
-        <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.18)',
-          alignItems: 'center', justifyContent: 'center' }}>
-          <Ionicons name="trophy" size={22} color="#FFFFFF" />
-        </View>
-        <View style={{ flex: 1 }}>
-          <T variant="heading" color="#FFFFFF">學習排行榜</T>
-          <T variant="caption" color="rgba(255,255,255,0.75)" style={{ marginTop: 1 }}>
-            {d.profile.leaderboard ? '看看你在其他學員之中排第幾' : '你目前沒有參加，點進去可以加入'}
-          </T>
-        </View>
-        <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.8)" />
-      </Pressable>
+          所以改成整張酒紅卡——這一頁上唯一的飽和色塊，掃過去不可能錯過。
+          排名賽放在同一張卡的第二列：它原本只是排行榜裡的第二個分頁，也是沒人找得到；
+          拆成第二張酒紅卡又違反「一塊飽和色」，所以共用一張、各一列 */}
+      <View style={{ marginTop: space.md, backgroundColor: t.primary, borderRadius: radius.xl,
+        // 入口卡要浮起來才看得出可以點；陰影用酒紅自己的顏色，灰影壓在飽和色下面會髒
+        ...tintedShadow(t.primary) }}>
+        {[
+          { key: 'xp', icon: 'trophy' as const, title: '學習排行榜', tab: 'xp' as const,
+            sub: d.profile.leaderboard ? '看看你在其他學員之中排第幾' : '你目前沒有參加，點進去可以加入' },
+          { key: 'arena', icon: 'flash' as const, title: '排名賽', tab: 'arena' as const,
+            sub: battles ? `有 ${battles} 封戰帖等你應戰` : '和榜上的人單字對決，搶積分' },
+        ].map((x, i) => (
+          <Pressable key={x.key} tapId={`我的｜${x.title}`} accessibilityRole="button" accessibilityLabel={x.title}
+            onPress={() => nav.navigate('Leaderboard', { tab: x.tab })}
+            style={({ pressed }) => ({
+              padding: space.lg, flexDirection: 'row', alignItems: 'center', gap: space.md,
+              borderTopWidth: i ? 1 : 0, borderTopColor: 'rgba(255,255,255,0.16)', opacity: pressed ? 0.8 : 1,
+            })}>
+            <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.18)',
+              alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name={x.icon} size={22} color="#FFFFFF" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <T variant="heading" color="#FFFFFF">{x.title}</T>
+              <T variant="caption" color="rgba(255,255,255,0.75)" style={{ marginTop: 1 }}>{x.sub}</T>
+            </View>
+            {x.key === 'arena' && battles ? (
+              <View style={{ minWidth: 24, height: 24, paddingHorizontal: 6, borderRadius: radius.pill,
+                backgroundColor: t.gold, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ color: '#231A08', fontSize: 12, fontWeight: '800' }}>{battles}</Text>
+              </View>
+            ) : <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.8)" />}
+          </Pressable>
+        ))}
+      </View>
 
       {/* 連續學習從首頁搬來。首頁第一屏讓給上課的入口；
           這裡是「看自己的紀錄」的地方，週曆、保護卡、簽到放在段位旁邊才是同一類東西 */}
@@ -308,7 +332,7 @@ export default function ProfileScreen() {
         {/* 程度測驗放在學習設定裡：它的結果會回頭建議「初級／進階」，和這幾列是同一件事 */}
         <Row icon="speedometer-outline" iconColor={t.primary} iconBg={t.primarySoft} title="日語程度測驗" tapId="我的 程度測驗"
           subtitle={d.progress.placement
-            ? `上次：${d.progress.placement.cefr} · 詞彙量約 ${d.progress.placement.vocab.toLocaleString()} 字 · 點一下重測`
+            ? `上次：${d.progress.placement.cefr} · 約 ${d.progress.placement.vocab.toLocaleString()} 字 · ${retestLabel(d.progress.placement) ? `${retestLabel(d.progress.placement)!.split('（')[0]} 可重測` : '可以重測了'}`
             : '20 題測出詞彙量和 CEFR 等級'}
           onPress={() => nav.navigate('Placement', { from: 'me' })} />
         <Divider />

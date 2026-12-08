@@ -10,8 +10,11 @@ import { LevelId } from '../content/types';
 import { VocabItem } from '../content/vocabBank';
 import {
   PLACEMENT_QUESTIONS, PlacementAnswer, PlacementResult, startBand, nextBand, pickItem,
-  estimateVocab, cefrOf, jlptLabel, suggestedLevel, bandSummary, CEFR_FLOOR,
+  estimateVocab, cefrOf, jlptLabel, suggestedLevel, bandSummary, CEFR_FLOOR, retestLabel, RETEST_DAYS,
 } from '../lib/placement';
+import CefrGuide from './CefrGuide';
+import PhotoBlock from './PhotoBlock';
+import { uiPhotos } from './images';
 
 const levelName: Record<LevelId, string> = { L2: '初級', L3: '進階' };
 
@@ -99,18 +102,46 @@ export default function PlacementTest({ level, from, onApplyLevel, onClose }: {
   }
 
   if (phase === 'intro') {
+    const last = d.progress.placement;
+    const wait = retestLabel(last);
     return (
       <View>
-        <T variant="kana" color={t.faint}>ごいりょくテスト</T>
-        <T variant="display" style={{ marginTop: 2 }}>測測你的日語程度</T>
-        <T variant="small" color={t.sub} style={{ marginTop: space.sm }}>{`${PLACEMENT_QUESTIONS} 題、約 3 分鐘，測出你大概認得多少日文單字，換算成 CEFR 等級（A1〜C2）和日檢對照。`}</T>
-        <Card tone="soft" style={{ marginTop: space.xl, gap: space.md }}>
+        <PhotoBlock photo={uiPhotos.placement} tint={t.primary} opacity={0.72} style={{ padding: space.xl }}>
+          <T variant="kana" color="rgba(255,255,255,0.75)">ごいりょくテスト</T>
+          <T variant="display" color="#FFFFFF" style={{ marginTop: 2 }}>測測你的日語程度</T>
+          <T variant="small" color="rgba(255,255,255,0.88)" style={{ marginTop: space.sm }}>{`${PLACEMENT_QUESTIONS} 題、約 3 分鐘，測出你大概認得多少日文單字，換算成 CEFR 等級（A1〜C2）和日檢對照。`}</T>
+        </PhotoBlock>
+
+        {/* 上次結果和重測時間放在按鈕上面：按不下去的人要先看到為什麼 */}
+        {last ? (
+          <Card tone="soft" style={{ marginTop: space.xl }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+              <Ionicons name="time-outline" size={20} color={wait ? t.primary : t.success} />
+              <View style={{ flex: 1 }}>
+                <T variant="heading">{`上次：${last.cefr} · 約 ${last.vocab.toLocaleString()} 字`}</T>
+                <T variant="caption" color={t.sub} style={{ marginTop: 1 }}>
+                  {wait ? `下次可以重測：${wait}` : '已經可以重測了'}
+                </T>
+              </View>
+            </View>
+            <T variant="caption" color={t.faint} style={{ marginTop: space.sm }}>
+              {`兩次測驗至少隔 ${RETEST_DAYS} 天：詞彙量幾天內不會有看得出的變化，太常測看到的差距大多是運氣。`}
+            </T>
+          </Card>
+        ) : null}
+
+        <Card tone="soft" style={{ marginTop: space.lg, gap: space.md }}>
           <Rule3 icon="swap-vertical" text="答對會變難、答錯會變簡單，題目會停在剛好考得到你的地方" />
           <Rule3 icon="eye-off-outline" text="題目只給假名：看漢字猜意思測的是中文，不是日文" />
           <Rule3 icon="help-circle-outline" text="不認識就按「不認識」，用猜的會把結果測高" />
         </Card>
-        <Button label="開始測驗" icon="play" style={{ marginTop: space.xl }} onPress={begin} />
-        <Button label="先不用" variant="ghost" style={{ marginTop: space.sm }} onPress={onClose} />
+        <Button label={wait ? `${wait.split('（')[0]} 之後可以再測` : '開始測驗'} icon={wait ? 'lock-closed' : 'play'}
+          disabled={!!wait} style={{ marginTop: space.xl }} onPress={begin} />
+        <Button label={wait ? '返回' : '先不用'} variant="ghost" style={{ marginTop: space.sm }} onPress={onClose} />
+
+        <T variant="heading" style={{ marginTop: space.section }}>六個等級差在哪</T>
+        <T variant="caption" color={t.faint} style={{ marginTop: 2, marginBottom: space.md }}>{'點一下看各級做得到的事'}</T>
+        <CefrGuide current={last?.cefr} />
       </View>
     );
   }
@@ -123,7 +154,7 @@ export default function PlacementTest({ level, from, onApplyLevel, onClose }: {
     return (
       <View>
         {/* 整頁唯一的飽和色塊：等級本身 */}
-        <View style={{ backgroundColor: t.primary, borderRadius: radius.xl, padding: space.xl }}>
+        <PhotoBlock photo={uiPhotos.placement} tint={t.primary} opacity={0.76} style={{ padding: space.xl }}>
           <T variant="kana" color="rgba(255,255,255,0.7)">けっか</T>
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.md, marginTop: space.xs }}>
             <Text style={{ fontSize: 64, lineHeight: 70, fontWeight: '800', letterSpacing: -2, color: '#FFFFFF' }}>{c.cefr}</Text>
@@ -139,7 +170,7 @@ export default function PlacementTest({ level, from, onApplyLevel, onClose }: {
               {diff > 0 ? `比上次多了約 ${diff.toLocaleString()} 字` : `比上次少了約 ${(-diff).toLocaleString()} 字（題目不同會有誤差）`}
             </T>
           ) : null}
-        </View>
+        </PhotoBlock>
 
         {/* 等級階梯：讓他看到自己在六格裡的哪一格，和下一格還差多少 */}
         <View style={{ flexDirection: 'row', gap: 4, marginTop: space.xl }}>
@@ -190,11 +221,18 @@ export default function PlacementTest({ level, from, onApplyLevel, onClose }: {
           </Card>
         ) : null}
 
+        <T variant="heading" style={{ marginTop: space.section }}>{`${c.cefr} 代表什麼、往上差在哪`}</T>
+        <T variant="caption" color={t.faint} style={{ marginTop: 2, marginBottom: space.md }}>{'已經打開你這一級和上一級，其他點一下展開'}</T>
+        <CefrGuide current={c.cefr} />
+
         <T variant="caption" color={t.faint} style={{ marginTop: space.lg }}>
           {'只量「認不認得單字」，不含文法、聽力和口說，結果僅供參考。'}
         </T>
+        {/* 不給「再測一次」：測完馬上重測就是在撈運氣（理由見 RETEST_DAYS） */}
+        <T variant="caption" color={t.sub} style={{ marginTop: space.sm }}>
+          {`下次可以重測：${retestLabel(result) ?? '現在'}`}
+        </T>
         <Button label="完成" style={{ marginTop: space.xl }} onPress={onClose} />
-        <Button label="再測一次" variant="ghost" style={{ marginTop: space.sm }} onPress={begin} />
       </View>
     );
   }

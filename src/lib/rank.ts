@@ -164,6 +164,12 @@ export const QUIZ_XP = { right: 3, wrong: 1 } as const;
  * 應戰的量由別人的 5 場上限擋著，刷不起來。分數以後端對過的為準，不看手機自己算的
  */
 export const ARENA_XP = 2;
+/**
+ * 下剋上每高一段多給的 XP。贏高兩段是 +20，比整場答題的 XP 還多——
+ * 往上挑戰要有看得見的甜頭，不然大家只挑同段的打。
+ * 段數由後端對過積分才回傳，手機改不了
+ */
+export const GEKOKUJO_XP = 10;
 
 /** 難度係數給畫面用的標籤：1.6 → 「XP ×1.6」。係數 1 的不顯示，免得每張卡都掛一個 */
 export function weightLabel(w: number): string | null {
