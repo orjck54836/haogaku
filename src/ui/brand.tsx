@@ -1,6 +1,7 @@
 import { ReactNode } from 'react';
 import { View, Image, Text } from 'react-native';
 import Svg, { Path, Defs, Pattern, Rect } from 'react-native-svg';
+import Constants from 'expo-constants';
 import { useTheme, space, radius, fonts, type, tintedShadow } from '../theme';
 
 /** 皓學 Logo：assets/logo.png（建議 512×512 以上、透明背景 PNG） */
@@ -131,7 +132,11 @@ export function PageHeader({ title, ja, subtitle, right }: { title: string; ja?:
   );
 }
 
-export function BrandFooter({ text = '皓學日語 v1.0.2' }: { text?: string }) {
+// 讀 app.json 的 version，不寫死：以前首頁和「我的」各寫一份 v1.0.2，
+// 升了三次版都沒人記得改，畫面上的版號和送審的對不起來
+export const APP_VERSION = String(Constants.expoConfig?.version ?? '');
+
+export function BrandFooter({ text = `皓學日語 v${APP_VERSION}` }: { text?: string }) {
   const t = useTheme();
   return (
     <View style={{ marginTop: space.section, alignItems: 'center', gap: space.sm, opacity: 0.6 }}>
