@@ -153,6 +153,13 @@ export const REVIEW_XP = { known: 3, forgot: 1 } as const;
 export const JLPT_XP = 4;
 
 /**
+ * 單字圖鑑的中翻日測驗，**每個詞第一次答對**才給（記在 progress.mapQuiz 的 ok）。
+ * 比日檢低：題目就是圖鑑上剛看過的詞。比複習（3）高不了，因為一樣是單字。
+ * 一張 18 個詞，全部學會最多 54 XP，重考不會再給。
+ */
+export const MAP_QUIZ_XP = 3;
+
+/**
  * ゆい小考一題。跟複習單字同一個量級（它本來就順便寫回單字的熟練度），
  * 隔天才邀一次、一次五題，最多 15 XP，不會變成刷分處。
  */

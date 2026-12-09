@@ -27,7 +27,7 @@ import { useJlptFabShown } from './JlptFab';
  *
  * 不給 ✕：它是 AI 會話唯一常駐的入口，關得掉的話最需要被拉回來的人就是第一個關掉的。
  */
-const TABS = new Set(['Home', 'Course', 'Readings', 'AI', 'Words', 'Me']);
+const TABS = new Set(['Home', 'Course', 'Readings', 'Members', 'Words', 'Me']);
 const TAB_BAR_H = 86;
 const SIZE = 58;
 /** 首頁右下角已經有日檢那顆（66＋上方留給 ✕ 的 14），疊在它上面、隔一小段 */

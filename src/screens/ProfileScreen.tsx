@@ -316,7 +316,7 @@ export default function ProfileScreen() {
             </T>
             <T variant="caption" color="rgba(255,255,255,0.7)" style={{ marginTop: 3, lineHeight: 18 }}>
               {plan.id === 'free'
-                ? '所有課程都免費，付費只買AI和語音用量'
+                ? '所有課程都免費，付費享有更多 AI 與語音'
                 : plan.tagline}
             </T>
           </View>

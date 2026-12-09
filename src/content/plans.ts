@@ -1,3 +1,4 @@
+import { wordMaps, FREE_MAP_COUNT } from './wordMaps';
 import type { IconName } from '../ui';
 import { topics } from './topics';
 
@@ -9,12 +10,12 @@ const LESSON_COUNT = `${topics.length * 3} 堂課`;
 /**
  * 付費方案。
  *
- * 原則一條：**沒有用到 AI 的東西一律免費**。
+ * 原則一條：**免費的不收回，付費是多拿**。
  * 課程內容、所有主題、讀物、五十音、單字本與間隔複習、流行語、
- * 排行榜、等級——這些的邊際成本是零（內容早就產好了，
- * 排行榜一天寫幾次 Firestore），收費只會把人擋在門外。
- *
- * 要收費的只有兩樣**每用一次就付一次錢**的東西：
+ * 排行榜、等級永遠免費——商業目標是廣告，免費使用者的量才是主體，
+ * 把這些搬進付費等於縮小廣告的受眾。
+ * 付費多拿的是額外寫的會員精選內容（不是從免費那邊搬過去的），以及
+ * 兩樣**每用一次就付一次錢**的東西：
  *   1. Claude API（AI 會話、會話分析、課程即時生成）
  *   2. Google 神經語音（Chirp3-HD 朗讀）
  *
@@ -149,6 +150,7 @@ export const plans: Plan[] = [
       '41 篇日文小品',
       '五十音、敬語、流行語',
       '單字本與間隔複習',
+      `單字圖鑑 ${FREE_MAP_COUNT} 張`,
       '排行榜與等級',
       '每天 5 次 AI 會話',
       '每月約 100 句雲端朗讀',
@@ -163,6 +165,7 @@ export const plans: Plan[] = [
     productId: { monthly: 'haogaku.japanese.plus.monthly', yearly: 'haogaku.japanese.plus.yearly' },
     icon: 'flash-outline',
     perks: [
+      `會員精選全部開放：${wordMaps.length} 張單字圖鑑、例句、實戰測驗（兩個方案相同）`,
       '每天 60 次 AI（約 4〜6 場完整會話）',
       '每月約 1,330 句朗讀',
       '會話分析保留最近 20 份',
@@ -176,6 +179,7 @@ export const plans: Plan[] = [
     productId: { monthly: 'haogaku.japanese.pro.monthly', yearly: 'haogaku.japanese.pro.yearly' },
     icon: 'infinite-outline',
     perks: [
+      `會員精選全部開放：${wordMaps.length} 張單字圖鑑、例句、實戰測驗（兩個方案相同）`,
       '每天 150 次 AI（約 12 場完整會話）',
       '每月約 3,330 句朗讀',
       '會話分析保留完整歷史（200 份）',

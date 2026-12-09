@@ -54,7 +54,9 @@ export default function AIHubScreen() {
       {/* 深色殼：和首頁同一套骨架——殼 → 酒紅大卡 → 白面板往上疊 */}
       <View style={{ paddingHorizontal: space.xl, paddingBottom: space.section }}>
         {/* 和首頁放同一顆方案鈕：方案和今天剩的 AI 次數併在那一顆上 */}
-        <TopBar right={<PlanButton />} />
+        {/* 從首頁 push 進來的頁面（原本是分頁），要自己給返回鈕；44pt 圓形才放得進 TopBar 的左欄 */}
+        <TopBar left={<RoundButton icon="chevron-back" size={44} bg="rgba(255,255,255,0.14)" fg="#FFFFFF"
+          tapId="AI 教練・返回" accessibilityLabel="返回" onPress={() => nav.goBack()} />} right={<PlanButton />} />
 
         {/* 分頁上的紅點是這則訊息造成的，點進來第一眼要看到它，不能讓人自己找 */}
         {yui.msg ? (

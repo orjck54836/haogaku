@@ -8,7 +8,7 @@ import { useAuth } from './auth';
 import { LevelId } from '../content/types';
 import { today, addDays, yesterday } from '../lib/date';
 import { setSpeechRate } from '../lib/speech';
-import { rankOf, checkinXp, JLPT_XP, LEGACY_CHECKIN_XP } from '../lib/rank';
+import { rankOf, checkinXp, JLPT_XP, MAP_QUIZ_XP, LEGACY_CHECKIN_XP } from '../lib/rank';
 import { drawLuck, pickPhrase, luckLines, LUCKS, Luck } from '../content/omikuji';
 
 export type OmikujiDraw = {
@@ -162,7 +162,14 @@ export type Progress = {
    * 結果頁拿來講「比上次多了 400 字」：只給一個數字的話，重測看不出自己有在進步
    */
   placementLog: PlacementLogRow[];
+  /**
+   * 單字圖鑑的中翻日測驗，key 是圖鑑 id（見 lib/mapQuiz.ts）。
+   * `ok` 是**曾經答對過的詞**（聯集）：圖鑑上的「學會 n/18」、出題優先順序、XP 只給第一次都看它。
+   * 2026-12-09 才加，舊資料沒有這欄
+   */
+  mapQuiz: Record<string, MapQuizRecord>;
 };
+export type MapQuizRecord = { best: number; total: number; ok: string[]; at: number };
 /**
  * cefr／from／q 是 2026-12-09 才加的：後台要看每個人每一題怎麼答（adminLearner）。
  * 舊紀錄只有 at／vocab
@@ -190,11 +197,27 @@ export type Word = {
  */
 type Store = { profile: Profile; progress: Progress; words: Word[]; reports: SavedReport[] };
 
+function parseMapQuiz(v: unknown): Record<string, MapQuizRecord> {
+  if (!v || typeof v !== 'object') return {};
+  const out: Record<string, MapQuizRecord> = {};
+  for (const [k, r] of Object.entries(v as Record<string, any>)) {
+    if (r && typeof r.best === 'number' && Array.isArray(r.ok)) {
+      out[k] = { best: r.best, total: typeof r.total === 'number' ? r.total : r.best,
+        ok: r.ok.filter((x: unknown) => typeof x === 'string'), at: typeof r.at === 'number' ? r.at : 0 };
+    }
+  }
+  return out;
+}
+
+function isMember(entPlan: PlanId, profilePlan: PlanId) {
+  return entPlan !== 'free' || profilePlan !== 'free';
+}
+
 const emptyStore: Store = {
   profile: { onboarded: false, nickname: '', jaName: '', intro: '', photo: '', goal: 'travel', startLevel: 'L2', dailyGoal: 50, speechRate: 1.0, leaderboard: true, plan: 'free' },
   progress: { completed: [], xp: 0, streak: 0, lastDay: null, todayXp: { date: '', xp: 0 }, resume: null, chats: 0, aiRemaining: null, review: emptyReview, chatNotes: [], inbox: null, yuiWelcomed: false, yuiEventDay: null, yuiDailyDay: null, misses: [], lessonLog: [], quizDay: null,
     // 新的人先送一張：第一週最容易斷，斷在第三天的人幾乎不會再開始第二次
-    days: [], frozenDays: [], freezes: 1, checkins: 0, lastCheckin: null, omikuji: null, omikujiSeen: [], jlpt: {}, jlptXp: [], placement: null, placementLog: [] },
+    days: [], frozenDays: [], freezes: 1, checkins: 0, lastCheckin: null, omikuji: null, omikujiSeen: [], jlpt: {}, jlptXp: [], placement: null, placementLog: [], mapQuiz: {} },
   words: [],
   reports: [],
 };
@@ -278,6 +301,13 @@ function publishLeader(uid: string, s: Store) {
 }
 
 type DataCtx = Store & {
+  /**
+   * 是不是訂閱會員，會員專區照這個開。後端的 entitlement 和 `profile.plan` 有一個是付費就算：
+   * entitlement 冷啟動要等網路、離線時停在 free，付了錢的人在捷運上看到鎖是最糟的；
+   * `profile.plan` 每次對完後端都會被覆蓋（包含降回免費），所以是「上一次確認過的方案」。
+   * 只拿來開零成本的內容，要花錢的額度一律後端判斷。
+   */
+  member: boolean;
   loaded: boolean;
   /**
    * 手機上沒有快取、雲端又讀不到。這時**不能當成新使用者**：照常進引導頁的話，
@@ -334,6 +364,8 @@ type DataCtx = Store & {
   /** 日檢測驗答一題。回這次拿到的 XP（只有第一次答對才有） */
   answerJlpt: (qid: string, correct: boolean) => number;
   /** 程度測驗做完。不給 XP：可以無限重測，給了就是刷分 */
+  /** 圖鑑測驗交卷：記最佳成績和答對過的詞，第一次答對的詞才給 XP。回這次拿到的 XP */
+  finishMapQuiz: (mapId: string, right: string[], total: number) => number;
   savePlacement: (r: PlacementResult, q?: PlacementQ[], from?: string) => void;
   /** 今天簽到＝抽籤。已經簽過回 null（今天的結果在 progress.omikuji） */
   checkin: () => OmikujiDraw | null;
@@ -806,8 +838,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
     if (loaded) void setStreakReminder(rawStreak, lastDay);
   }, [loaded, rawStreak, lastDay]);
 
+  const member = isMember(entitlement.plan, store.profile.plan);
   const value: DataCtx = {
     ...store,
+    member,
     loaded,
     loadFailed,
     retryLoad: () => setReload(n => n + 1),
@@ -987,6 +1021,21 @@ export function DataProvider({ children }: { children: ReactNode }) {
       }));
       return gain;
     },
+    finishMapQuiz: (mapId, right, total) => {
+      const prev = ref.current.progress.mapQuiz[mapId];
+      const fresh = right.filter(ja => !prev?.ok.includes(ja));
+      // 只給第一次答對的詞：同一張重考十次不該拿十次分，跟日檢同一條規則
+      const gain = fresh.length * MAP_QUIZ_XP;
+      if (gain) value.addXp(gain); else practicedToday();
+      withProgress(p => {
+        const old = p.mapQuiz[mapId];
+        return { ...p, mapQuiz: { ...p.mapQuiz, [mapId]: {
+          best: Math.max(old?.best ?? 0, right.length), total,
+          ok: [...(old?.ok ?? []), ...fresh], at: Date.now(),
+        } } };
+      });
+      return gain;
+    },
     savePlacement: (r, q, from) => {
       const row: PlacementLogRow = { at: r.at, vocab: r.vocab, cefr: r.cefr, ...(from ? { from } : {}), ...(q ? { q } : {}) };
       withProgress(p => ({ ...p, placement: r,
@@ -1059,6 +1108,8 @@ function merge(d: Partial<Store>): Store {
       // 一律當成還不知道，由 refreshQuota() 讀 usage/{uid} 補上——
       // 寧願先不顯示次數，也不要顯示一個錯的
       aiRemaining: null,
+      // 圖鑑測驗是後來才加的。形狀不對的那一張當沒考過，不要讓「學會 n/18」拿 undefined 去算
+      mapQuiz: parseMapQuiz(d.progress?.mapQuiz),
     },
     words: Array.isArray(d.words) ? d.words : [],
     // 降級的人要在載入時就砍到方案額度，不然舊紀錄會比方案說明多

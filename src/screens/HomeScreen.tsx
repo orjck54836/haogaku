@@ -90,7 +90,7 @@ export default function HomeScreen() {
   const features: FeatureItem[] = [
     { kanji: '音', label: '五十音', onPress: () => nav.navigate('Topic', { topicId: 'basics' }) },
     { kanji: '覚', label: '單字複習', badge: due ? String(due) : undefined, onPress: () => nav.navigate('Review') },
-    { kanji: '話', label: 'AI 會話', onPress: () => goTab('AI') },
+    { kanji: '話', label: 'AI 會話', onPress: () => nav.navigate('AIHub') },
     { kanji: '検', label: '日檢考前', badge: jlptFresh ? '新' : undefined, onPress: () => nav.navigate('Jlpt') },
     { kanji: '読', label: '日文讀物', onPress: () => goTab('Readings') },
     { kanji: '流', label: '流行語', onPress: () => nav.navigate('Slang') },
@@ -141,7 +141,7 @@ export default function HomeScreen() {
       ? { done: false, title: '綁定帳號', sub: '保存學習紀錄，換手機也找得回來', onPress: undefined }
       : { done: d.progress.chats > 0, title: '試一場 AI 會話',
           sub: chatTopic ? `推薦：${chatTopic.title}` : '和 AI 用日語聊一段',
-          onPress: () => chatTopic ? nav.navigate('Chat', { scenarioId: `t-${chatTopic.id}` }) : goTab('AI') },
+          onPress: () => chatTopic ? nav.navigate('Chat', { scenarioId: `t-${chatTopic.id}` }) : nav.navigate('AIHub') },
   ];
   const starterLeft = starter.filter(x => !x.done).length;
   const showStarter = !starterHidden && starterLeft > 0;

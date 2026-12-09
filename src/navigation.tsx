@@ -14,7 +14,6 @@ import { trackScreen, trackTap } from './lib/analytics';
 import { onYuiOpen, onLessonOpen } from './lib/reminders';
 import { lessonRef } from './content/curriculum';
 import { YUI_SCENARIO } from './lib/inbox';
-import { useYuiInbox } from './ui/YuiMessage';
 import YuiBanner from './ui/YuiBanner';
 import YuiFab from './ui/YuiFab';
 import { openYui } from './ui/YuiMessage';
@@ -33,6 +32,9 @@ import ReportsScreen from './screens/ReportsScreen';
 import ReviewScreen from './screens/ReviewScreen';
 import KanaChartScreen from './screens/KanaChartScreen';
 import SlangScreen from './screens/SlangScreen';
+import WordMapScreen from './screens/WordMapScreen';
+import MembersScreen from './screens/MembersScreen';
+import WordMapQuizScreen from './screens/WordMapQuizScreen';
 import ReadingsScreen from './screens/ReadingsScreen';
 import ReadingScreen from './screens/ReadingScreen';
 import LeaderboardScreen from './screens/LeaderboardScreen';
@@ -65,6 +67,12 @@ export type RootStack = {
   Review: undefined;
   KanaChart: undefined;
   Slang: undefined;
+  /** AI 教練（原本是底部分頁）。入口在首頁功能一覽的「話」 */
+  AIHub: undefined;
+  /** 單字圖鑑（會員專區）。入口在單字本分頁和圖鑑頁底部，見 content/wordMaps.ts */
+  WordMap: { mapId: string };
+  /** 圖鑑的中翻日測驗，入口在圖鑑頁 */
+  WordMapQuiz: { mapId: string };
   Reading: { readingId: string };
   /** tab：從首頁「戰」標記點進來時直接開排名賽 */
   Leaderboard: { tab?: 'xp' | 'arena' } | undefined;
@@ -94,7 +102,7 @@ export type RootStack = {
     myRating?: number; oppRating?: number;
   };
 };
-export type Tabs = { Home: undefined; Course: undefined; Readings: undefined; AI: undefined; Words: undefined; Me: undefined };
+export type Tabs = { Home: undefined; Course: undefined; Readings: undefined; Members: undefined; Words: undefined; Me: undefined };
 export type StackProps<K extends keyof RootStack> = NativeStackScreenProps<RootStack, K>;
 
 const Stack = createNativeStackNavigator<RootStack>();
@@ -104,15 +112,13 @@ const tabIcons: Record<keyof Tabs, [keyof typeof Ionicons.glyphMap, keyof typeof
   Home: ['home', 'home-outline'],
   Course: ['grid', 'grid-outline'],
   Readings: ['book', 'book-outline'],
-  AI: ['sparkles', 'sparkles-outline'],
+  Members: ['diamond', 'diamond-outline'],
   Words: ['bookmark', 'bookmark-outline'],
   Me: ['person-circle', 'person-circle-outline'],
 };
 
 function MainTabs() {
   const t = useTheme();
-  // 有未讀的ゆい訊息時，AI 教練那格掛紅點——跟聊天 App 的未讀數一樣，是全 App 最認得的「有人找你」
-  const yui = useYuiInbox();
   return (
     // 底部分頁不是我們的 Pressable，自動記錄抓不到，在這裡補
     <Tab.Navigator screenListeners={({ route }) => ({ tabPress: () => trackTap(`分頁 ${route.name}`) })} screenOptions={({ route }) => ({
@@ -132,11 +138,9 @@ function MainTabs() {
       <Tab.Screen name="Home" component={HomeScreen} options={{ title: '首頁' }} />
       <Tab.Screen name="Course" component={CourseScreen} options={{ title: '主題' }} />
       <Tab.Screen name="Readings" component={ReadingsScreen} options={{ title: '讀物' }} />
-      <Tab.Screen name="AI" component={AIHubScreen} options={{
-        title: 'AI 教練',
-        tabBarBadge: yui.msg ? 1 : undefined,
-        tabBarBadgeStyle: { backgroundColor: t.primary, color: t.onPrimary, fontSize: 10, fontWeight: '800' },
-      }} />
+      {/* 原本這格是 AI 教練，2026-12-09 換成會員精選；AI 教練改由首頁功能一覽的「話」進去（AIHub）。
+          ゆい的未讀原本掛在這格，現在由浮標（ui/YuiFab）的紅色數字講 */}
+      <Tab.Screen name="Members" component={MembersScreen} options={{ title: '會員精選' }} />
       <Tab.Screen name="Words" component={WordbookScreen} options={{ title: '單字本' }} />
       <Tab.Screen name="Me" component={ProfileScreen} options={{ title: '我的' }} />
     </Tab.Navigator>
@@ -249,6 +253,10 @@ export default function AppNavigator() {
         <Stack.Screen name="Review" component={ReviewScreen} options={{ title: '單字複習' }} />
         <Stack.Screen name="KanaChart" component={KanaChartScreen} options={{ title: '五十音表' }} />
         <Stack.Screen name="Slang" component={SlangScreen} options={{ title: '日本流行語' }} />
+        <Stack.Screen name="WordMap" component={WordMapScreen} options={{ title: '單字圖鑑' }} />
+        <Stack.Screen name="WordMapQuiz" component={WordMapQuizScreen} options={{ title: '圖鑑測驗' }} />
+        {/* AI 教練頁自己有深色殼和返回鈕，不用系統 header */}
+        <Stack.Screen name="AIHub" component={AIHubScreen} options={{ headerShown: false }} />
         {/* 讀物的標題橫幅要頂到畫面最上緣，所以不用系統 header，返回靠手勢和底部按鈕 */}
         <Stack.Screen name="Reading" component={ReadingScreen} options={{ headerShown: false }} />
         <Stack.Screen name="Leaderboard" component={LeaderboardScreen} options={{ title: '排行榜' }} />
