@@ -47,3 +47,16 @@ export function isMapAnswer(answer: string, w: MapWord): boolean {
   const targets = [w[0], w[1]].filter(Boolean).map(normalizeJa);
   return targets.some(t => a === t || (a.includes(t) && a.length - t.length <= 3));
 }
+
+/**
+ * 情境對話的對答案：看「重點詞」有沒有說到，不比整句。
+ * 整句比對太嚴：辨識錯一個助詞、說「です」說成「だ」都算錯，等於在罰願意開口的人。
+ * key 的格式是「詞形|讀音」（見 content/mapDialogues.ts），兩個任一對上就算說到。
+ */
+export function talkHits(answer: string, keys: readonly string[]): boolean[] {
+  const a = normalizeJa(answer);
+  return keys.map(k => {
+    const [form, read] = k.split('|');
+    return !!a && [form, read].filter(Boolean).some(x => a.includes(normalizeJa(x!)));
+  });
+}

@@ -35,6 +35,7 @@ import SlangScreen from './screens/SlangScreen';
 import WordMapScreen from './screens/WordMapScreen';
 import MembersScreen from './screens/MembersScreen';
 import WordMapQuizScreen from './screens/WordMapQuizScreen';
+import WordMapTalkScreen from './screens/WordMapTalkScreen';
 import ReadingsScreen from './screens/ReadingsScreen';
 import ReadingScreen from './screens/ReadingScreen';
 import LeaderboardScreen from './screens/LeaderboardScreen';
@@ -73,6 +74,7 @@ export type RootStack = {
   WordMap: { mapId: string };
   /** 圖鑑的中翻日測驗，入口在圖鑑頁 */
   WordMapQuiz: { mapId: string };
+  WordMapTalk: { mapId: string };
   Reading: { readingId: string };
   /** tab：從首頁「戰」標記點進來時直接開排名賽 */
   Leaderboard: { tab?: 'xp' | 'arena' } | undefined;
@@ -255,6 +257,7 @@ export default function AppNavigator() {
         <Stack.Screen name="Slang" component={SlangScreen} options={{ title: '日本流行語' }} />
         <Stack.Screen name="WordMap" component={WordMapScreen} options={{ title: '單字圖鑑' }} />
         <Stack.Screen name="WordMapQuiz" component={WordMapQuizScreen} options={{ title: '圖鑑測驗' }} />
+        <Stack.Screen name="WordMapTalk" component={WordMapTalkScreen} options={{ title: '情境對話' }} />
         {/* AI 教練頁自己有深色殼和返回鈕，不用系統 header */}
         <Stack.Screen name="AIHub" component={AIHubScreen} options={{ headerShown: false }} />
         {/* 讀物的標題橫幅要頂到畫面最上緣，所以不用系統 header，返回靠手勢和底部按鈕 */}

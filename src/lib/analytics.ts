@@ -189,7 +189,7 @@ const FEATURE_OF: Record<string, string> = {
   YuiQuiz: 'ゆい小考',
   Words: '單字本', Review: '單字本',
   // 會員專區自成一格：要看的是免費的人點鎖住的那幾張有多少（事件 wordmap_open 的 locked）
-  Members: '會員精選', WordMap: '會員精選', WordMapQuiz: '會員精選',
+  Members: '會員精選', WordMap: '會員精選', WordMapQuiz: '會員精選', WordMapTalk: '會員精選',
   Readings: '讀物', Reading: '讀物',
   Jlpt: '日檢', JlptQuiz: '日檢',
   KanaChart: '五十音', Slang: '流行語', Omikuji: '御神籤',

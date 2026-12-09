@@ -40,8 +40,8 @@ export default function MembersScreen() {
           <T variant="title" color="#FFFFFF" style={{ marginTop: 2 }}>會員精選</T>
           <T variant="small" color="rgba(255,255,255,0.82)" style={{ marginTop: space.sm, lineHeight: 20 }}>
             {member
-              ? `全部 ${wordMaps.length} 張單字圖鑑都開放了。點詞看例句和用法，考實戰測驗。`
-              : `生活各領域的單字圖鑑，免費版可以看 ${FREE_MAP_COUNT} 張。標準版、高級版不管哪個方案，訂閱後會員精選全部開放。課程和讀物照樣全部免費。`}
+              ? `全部 ${wordMaps.length} 張單字圖鑑都開放了。點詞看例句和用法，考實戰測驗，再用情境對話開口說。`
+              : `生活各領域的單字圖鑑，每張配一段情境對話，免費版可以看 ${FREE_MAP_COUNT} 張。標準版、高級版不管哪個方案，訂閱後會員精選全部開放。課程和讀物照樣全部免費。`}
           </T>
           {member ? null : (
             <Button label="看方案" variant="secondary" style={{ marginTop: space.lg }}

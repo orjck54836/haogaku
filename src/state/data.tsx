@@ -8,7 +8,7 @@ import { useAuth } from './auth';
 import { LevelId } from '../content/types';
 import { today, addDays, yesterday } from '../lib/date';
 import { setSpeechRate } from '../lib/speech';
-import { rankOf, checkinXp, JLPT_XP, MAP_QUIZ_XP, LEGACY_CHECKIN_XP } from '../lib/rank';
+import { rankOf, checkinXp, JLPT_XP, MAP_QUIZ_XP, MAP_TALK_XP, LEGACY_CHECKIN_XP } from '../lib/rank';
 import { drawLuck, pickPhrase, luckLines, LUCKS, Luck } from '../content/omikuji';
 
 export type OmikujiDraw = {
@@ -168,6 +168,11 @@ export type Progress = {
    * 2026-12-09 才加，舊資料沒有這欄
    */
   mapQuiz: Record<string, MapQuizRecord>;
+  /**
+   * 單字圖鑑的情境對話練完幾次，key 是圖鑑 id（見 content/mapDialogues.ts）。
+   * 圖鑑頁拿來標「練過 n 次」；XP 只給第一次（`MAP_TALK_XP`）。2026-12-10 才加
+   */
+  mapTalk: Record<string, { n: number; at: number }>;
 };
 /**
  * `miss` 是**最近一次還答錯的詞**：答對就移掉，所以它是「現在還不會」的那份。
@@ -203,6 +208,15 @@ export type Word = {
  */
 type Store = { profile: Profile; progress: Progress; words: Word[]; reports: SavedReport[] };
 
+function parseMapTalk(v: unknown): Record<string, { n: number; at: number }> {
+  if (!v || typeof v !== 'object') return {};
+  const out: Record<string, { n: number; at: number }> = {};
+  for (const [k, r] of Object.entries(v as Record<string, any>)) {
+    if (r && typeof r.n === 'number') out[k] = { n: r.n, at: typeof r.at === 'number' ? r.at : 0 };
+  }
+  return out;
+}
+
 function parseMapQuiz(v: unknown): Record<string, MapQuizRecord> {
   if (!v || typeof v !== 'object') return {};
   const out: Record<string, MapQuizRecord> = {};
@@ -225,7 +239,7 @@ const emptyStore: Store = {
   profile: { onboarded: false, nickname: '', jaName: '', intro: '', photo: '', goal: 'travel', startLevel: 'L2', dailyGoal: 50, speechRate: 1.0, leaderboard: true, plan: 'free' },
   progress: { completed: [], xp: 0, streak: 0, lastDay: null, todayXp: { date: '', xp: 0 }, resume: null, chats: 0, aiRemaining: null, review: emptyReview, chatNotes: [], inbox: null, yuiWelcomed: false, yuiEventDay: null, yuiDailyDay: null, misses: [], lessonLog: [], quizDay: null,
     // 新的人先送一張：第一週最容易斷，斷在第三天的人幾乎不會再開始第二次
-    days: [], frozenDays: [], freezes: 1, checkins: 0, lastCheckin: null, omikuji: null, omikujiSeen: [], jlpt: {}, jlptXp: [], placement: null, placementLog: [], mapQuiz: {} },
+    days: [], frozenDays: [], freezes: 1, checkins: 0, lastCheckin: null, omikuji: null, omikujiSeen: [], jlpt: {}, jlptXp: [], placement: null, placementLog: [], mapQuiz: {}, mapTalk: {} },
   words: [],
   reports: [],
 };
@@ -374,6 +388,8 @@ type DataCtx = Store & {
   /** 程度測驗做完。不給 XP：可以無限重測，給了就是刷分 */
   /** 圖鑑測驗交卷：記最佳成績和答對過的詞，第一次答對的詞才給 XP。回這次拿到的 XP */
   finishMapQuiz: (mapId: string, right: string[], wrong: string[], total: number) => number;
+  /** 情境對話練完一輪，回傳拿到的 XP（只有第一次有） */
+  finishMapTalk: (mapId: string) => number;
   savePlacement: (r: PlacementResult, q?: PlacementQ[], from?: string) => void;
   /** 今天簽到＝抽籤。已經簽過回 null（今天的結果在 progress.omikuji） */
   checkin: () => OmikujiDraw | null;
@@ -1050,6 +1066,15 @@ export function DataProvider({ children }: { children: ReactNode }) {
       });
       return gain;
     },
+    finishMapTalk: mapId => {
+      const first = !ref.current.progress.mapTalk[mapId];
+      // 只給第一次：同一段對話背熟了再練十次不該拿十次分（和實戰測驗同一條規則）
+      const gain = first ? MAP_TALK_XP : 0;
+      if (gain) value.addXp(gain); else practicedToday();
+      withProgress(p => ({ ...p, mapTalk: { ...p.mapTalk,
+        [mapId]: { n: (p.mapTalk[mapId]?.n ?? 0) + 1, at: Date.now() } } }));
+      return gain;
+    },
     savePlacement: (r, q, from) => {
       const row: PlacementLogRow = { at: r.at, vocab: r.vocab, cefr: r.cefr, ...(from ? { from } : {}), ...(q ? { q } : {}) };
       withProgress(p => ({ ...p, placement: r,
@@ -1124,6 +1149,7 @@ function merge(d: Partial<Store>): Store {
       aiRemaining: null,
       // 圖鑑測驗是後來才加的。形狀不對的那一張當沒考過，不要讓「學會 n/18」拿 undefined 去算
       mapQuiz: parseMapQuiz(d.progress?.mapQuiz),
+      mapTalk: parseMapTalk(d.progress?.mapTalk),
     },
     words: Array.isArray(d.words) ? d.words : [],
     // 降級的人要在載入時就砍到方案額度，不然舊紀錄會比方案說明多

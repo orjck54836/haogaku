@@ -14,6 +14,7 @@ import { MAP_QUIZ_LEN } from '../lib/mapQuiz';
 import { Ionicons } from '@expo/vector-icons';
 import { speakWord, speakJa } from '../lib/speech';
 import { wordMapNote } from '../content/wordMapExamples';
+import { mapDialogue } from '../content/mapDialogues';
 import { track } from '../lib/analytics';
 import type { StackProps } from '../navigation';
 
@@ -68,6 +69,10 @@ export default function WordMapScreen({ route, navigation }: StackProps<'WordMap
   const word = map.words[sel];
   const photo = topicPhotos[map.photo];
   const quiz = d.progress.mapQuiz[map.id];
+  const dialogue = mapDialogue(map.id);
+  const talked = d.progress.mapTalk[map.id];
+  // 場景句尾的句號拿掉：後面要接「・練過 n 次」，留著會變成「。・」
+  const scene = dialogue?.scene.replace(/。$/, '') ?? '';
   const okSet = new Set(quiz?.ok ?? []);
   const missSet = new Set(quiz?.miss ?? []);
   const savedN = map.words.filter(w => d.isSaved(w[0])).length;
@@ -152,6 +157,26 @@ export default function WordMapScreen({ route, navigation }: StackProps<'WordMap
                 {quiz ? `已經學會 ${quiz.ok.length} / ${map.words.length} 個${quiz.miss.length ? `・還有 ${quiz.miss.length} 個要練` : ''}` : `看中文說出日文・${MAP_QUIZ_LEN} 題，打字或用說的都可以`}
               </T>
               {quiz ? <View style={{ marginTop: 6 }}><ProgressBar value={quiz.ok.length / map.words.length} height={5} /></View> : null}
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={t.faint} />
+          </View>
+        </Card>
+      ) : null}
+
+      {/* 情境對話：把圈上的詞放進一句真的會說的話。鎖住時照樣列出場景和第一句，讓人知道付費多了什麼 */}
+      {dialogue ? (
+        <Card style={{ marginTop: space.md }} tapId="單字圖鑑・情境對話"
+          accessibilityLabel={locked ? '情境對話（會員限定）' : '開始情境對話'}
+          onPress={() => (locked ? navigation.navigate('Plans') : navigation.navigate('WordMapTalk', { mapId: map.id }))}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+            <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: t.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name={locked ? 'lock-closed' : 'chatbubbles'} size={19} color={t.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <T variant="body" style={{ fontWeight: '700' }}>情境對話</T>
+              <T variant="caption" color={t.sub} style={{ marginTop: 2 }} numberOfLines={2}>
+                {locked ? `${scene}・訂閱後開放` : talked ? `${scene}・練過\u00a0${talked.n}\u00a0次` : `${scene}・三句換你開口`}
+              </T>
             </View>
             <Ionicons name="chevron-forward" size={18} color={t.faint} />
           </View>

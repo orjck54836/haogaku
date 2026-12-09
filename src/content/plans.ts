@@ -165,7 +165,7 @@ export const plans: Plan[] = [
     productId: { monthly: 'haogaku.japanese.plus.monthly', yearly: 'haogaku.japanese.plus.yearly' },
     icon: 'flash-outline',
     perks: [
-      `會員精選全部開放：${wordMaps.length} 張單字圖鑑、例句、實戰測驗（兩個方案相同）`,
+      `會員精選全部開放：${wordMaps.length} 張單字圖鑑、例句、實戰測驗、情境對話（兩個方案相同）`,
       '每天 60 次 AI（約 4〜6 場完整會話）',
       '每月約 1,330 句朗讀',
       '會話分析保留最近 20 份',
@@ -179,7 +179,7 @@ export const plans: Plan[] = [
     productId: { monthly: 'haogaku.japanese.pro.monthly', yearly: 'haogaku.japanese.pro.yearly' },
     icon: 'infinite-outline',
     perks: [
-      `會員精選全部開放：${wordMaps.length} 張單字圖鑑、例句、實戰測驗（兩個方案相同）`,
+      `會員精選全部開放：${wordMaps.length} 張單字圖鑑、例句、實戰測驗、情境對話（兩個方案相同）`,
       '每天 150 次 AI（約 12 場完整會話）',
       '每月約 3,330 句朗讀',
       '會話分析保留完整歷史（200 份）',
