@@ -838,6 +838,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
     completeLesson: id => {
       // 只在第一次完成時記：重做一次不是新的學習行為，算進去會讓留存率看起來比實際好
       const first = !ref.current.progress.completed.includes(id);
+      // 要在寫入之前數：commit 會同步改掉 ref，寫完再數的話第一堂課時已經是 1，
+      // first_lesson_complete 和 Meta 的「完成教學」就永遠不會送出（11 月初到 12/09 都是這樣漏掉的）
+      const doneBefore = ref.current.progress.completed.filter(x => !isReadingLesson(x)).length;
       withProgress(p => ({
         ...p, resume: null, completed: p.completed.includes(id) ? p.completed : [...p.completed, id],
       }));
@@ -845,11 +848,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
       // 重做一次也算——重點是「他今天有打開來練」，不是這堂是不是第一次完成
       practicedToday();
       if (first) {
-        const done = ref.current.progress.completed.filter(x => !isReadingLesson(x)).length;
         track(isReadingLesson(id) ? 'reading_complete' : 'lesson_complete', { level: ref.current.profile.startLevel });
         // 「有沒有完成第一堂課」是留存最強的單一指標，所以另外送一筆。
         // GA4 的轉換要能單獨選一個事件名，混在 lesson_complete 的參數裡挑不出來。
-        if (!isReadingLesson(id) && done === 0) {
+        if (!isReadingLesson(id) && doneBefore === 0) {
           track('first_lesson_complete', { level: ref.current.profile.startLevel });
           // 同一個時間點也回報給 Meta：之後廣告可以改成找「會上完第一堂」的人，而不只是會裝的人
           metaFirstLesson();
