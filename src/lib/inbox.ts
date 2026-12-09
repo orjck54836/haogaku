@@ -251,6 +251,8 @@ const DAILY: Record<'morning' | 'noon' | 'evening' | 'night' | 'weekend', EventL
 export function yuiQuizInvite(material: { kind: string; name: string }[]): { ja: string; zh: string } {
   const w = material.find(m => m.kind === 'word');
   if (w) return { ja: `「${w.name}」、覚えてる？ちょっとクイズしよう！`, zh: `你存的「${w.name}」還記得嗎？我用你的紀錄出了幾題，考你一下！` };
+  const mw = material.find(m => m.kind === 'map');
+  if (mw) return { ja: `「${mw.name}」、日本語で言える？ちょっとクイズしよう！`, zh: `圖鑑上那個「${mw.name}」，現在說得出來了嗎？我用你的紀錄出了幾題！` };
   const miss = material.find(m => m.kind === 'miss' || m.kind === 'jlpt');
   if (miss) return { ja: 'この前まちがえた問題、もう一回やってみない？', zh: '上次答錯的那幾題，要不要再試一次？我換個方式考你。' };
   return { ja: 'この前の会話のこと、ちょっとクイズにしたよ！', zh: '我把上次聊天時卡住的地方出成小考了，試試看！' };

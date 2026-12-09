@@ -44,7 +44,7 @@ export default function AIHubScreen() {
   ].filter(Boolean).slice(0, 3) as string[];
   const missing = !d.profile.intro || !d.profile.jaName;
   const yui = useYuiInbox();
-  const quiz = useMemo(() => quizMaterial({ words: d.words, misses: d.progress.misses, jlpt: d.progress.jlpt, reports: d.reports }),
+  const quiz = useMemo(() => quizMaterial({ words: d.words, misses: d.progress.misses, jlpt: d.progress.jlpt, reports: d.reports, mapQuiz: d.progress.mapQuiz }),
     [d.words, d.progress.misses, d.progress.jlpt, d.reports]);
   const [cat, setCat] = useState<CatFilter>('all');
   const list = cat === 'all' ? topics : topics.filter(x => x.cat === cat);

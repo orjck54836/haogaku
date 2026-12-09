@@ -77,6 +77,11 @@ export function WordMapTile({ map: m, w, h, locked, onPress }: {
           <T variant="caption" color="rgba(255,255,255,0.75)" style={{ marginTop: 2 }}>
             {learned ? `學會 ${learned} / ${m.words.length}` : `${m.words.length} 個詞`}
           </T>
+          {learned ? (
+            <View style={{ height: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.25)', marginTop: 5 }}>
+              <View style={{ width: `${Math.min(1, learned / m.words.length) * 100}%`, height: 3, borderRadius: 2, backgroundColor: '#FFFFFF' }} />
+            </View>
+          ) : null}
         </View>
       </View>
     </Pressable>

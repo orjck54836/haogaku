@@ -8,7 +8,7 @@ import { useData, goalLabel } from '../state/data';
 import { track } from '../lib/analytics';
 import { StackProps } from '../navigation';
 import { aiQuiz, QuizQuestion } from '../lib/ai';
-import { quizMaterial, QuizItem, QUIZ_MIN } from '../lib/learner';
+import { quizMaterial, toServerKind, QuizItem, QUIZ_MIN } from '../lib/learner';
 import { QUIZ_XP } from '../lib/rank';
 
 function shuffle<X>(xs: X[]): X[] {
@@ -20,7 +20,7 @@ function shuffle<X>(xs: X[]): X[] {
   return a;
 }
 
-const KIND_ZH: Record<QuizItem['kind'], string> = { word: '單字本', miss: '答錯的題', jlpt: '日檢錯題', weak: '會話分析' };
+const KIND_ZH: Record<QuizItem['kind'], string> = { word: '單字本', miss: '答錯的題', jlpt: '日檢錯題', weak: '會話分析', map: '單字圖鑑' };
 
 /** 「單字本 3・答錯的題 1」：開頭就講清楚這份題目是從哪些紀錄來的 */
 function sourceSummary(items: QuizItem[]): string {
@@ -48,7 +48,7 @@ export default function YuiQuizScreen({ route, navigation }: StackProps<'YuiQuiz
 
   // 素材進來時決定一次：做題途中寫回熟練度，重算的話題目和出處會對不上
   const material = useMemo(() => quizMaterial({
-    words: d.words, misses: d.progress.misses, jlpt: d.progress.jlpt, reports: d.reports,
+    words: d.words, misses: d.progress.misses, jlpt: d.progress.jlpt, reports: d.reports, mapQuiz: d.progress.mapQuiz,
   }), []);
 
   const [qs, setQs] = useState<Q[] | null>(null);
@@ -66,7 +66,7 @@ export default function YuiQuizScreen({ route, navigation }: StackProps<'YuiQuiz
     setError(null);
     setQs(null);
     try {
-      const r = await aiQuiz(d.profile.startLevel, goalLabel[d.profile.goal], material.map(m => ({ kind: m.kind, text: m.text })));
+      const r = await aiQuiz(d.profile.startLevel, goalLabel[d.profile.goal], material.map(m => ({ kind: toServerKind(m.kind), text: m.text })));
       d.setAiRemaining(r.remaining);
       setQs(r.questions.map(q => ({ ...q, item: material[q.src], shown: shuffle(q.choices) })));
     } catch (e: any) {
@@ -173,7 +173,7 @@ export default function YuiQuizScreen({ route, navigation }: StackProps<'YuiQuiz
     if (q.item.kind === 'word') {
       const w = d.words.find(x => x.ja === q.item.ref);
       if (w) { touched.current.push({ ja: w.ja, before: w.box, ok }); d.reviewWord(w.ja, ok); }
-    } else if (q.item.kind === 'miss' && ok) {
+    } else if ((q.item.kind === 'miss' || q.item.kind === 'map') && ok) {
       resolved.current.push(q.item.ref);
     }
   }

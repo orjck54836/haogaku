@@ -1,4 +1,5 @@
-import type { Word } from '../state/data';
+import type { Word, MapQuizRecord } from '../state/data';
+import { wordMapById } from '../content/wordMaps';
 import type { SavedReport } from './reports';
 import { jlptQuestions } from '../content/jlpt';
 import { lessonRef } from '../content/curriculum';
@@ -29,10 +30,14 @@ export type LessonMiss = {
 /** 最多留幾題。舊的錯題他多半已經在別的地方學會了，留太多只會一直考陳年舊帳 */
 export const MAX_MISSES = 20;
 
+/** 圖鑑錯詞在ゆい小考裡的 ref。和課程錯題的 missKey 放在同一個 resolved 陣列裡，加前綴分開 */
+export const mapMissKey = (mapId: string, ja: string) => `map:${mapId}|${ja}`;
+
 export const missKey = (m: Pick<LessonMiss, 'lessonId' | 'question' | 'line'>) => `${m.lessonId}|${m.question}|${m.line}`;
 
 export type QuizItem = {
-  kind: 'word' | 'miss' | 'jlpt' | 'weak';
+  /** `map`＝單字圖鑑實戰測驗答錯的詞。送後端時當 `word`（見 toServerKind） */
+  kind: 'word' | 'miss' | 'jlpt' | 'weak' | 'map';
   /** 送給後端出題的內容 */
   text: string;
   /** 題目上的出處小標：「這題是從你的紀錄來的」要一眼看得到，這是整個功能的賣點 */
@@ -54,6 +59,8 @@ export function quizMaterial(input: {
   misses: LessonMiss[];
   jlpt: Record<string, boolean>;
   reports: SavedReport[];
+  /** 單字圖鑑的實戰測驗紀錄（progress.mapQuiz）。舊的呼叫端沒帶也照常 */
+  mapQuiz?: Record<string, MapQuizRecord>;
   /** 輪替用：同一份錯題，每天考的不一樣 */
   day?: number;
 }): QuizItem[] {
@@ -105,5 +112,30 @@ export function quizMaterial(input: {
     }
   }
 
-  return [...words, ...misses, ...jlpt, ...weak].slice(0, 10);
+  // 圖鑑上自己說不出來的詞。最近考的圖鑑優先，最多 3 個：
+  // 圖鑑是會員內容，讓它出現在ゆい的小考裡，才是「和你的紀錄連在一起」而不是一本獨立的書
+  const maps: QuizItem[] = Object.entries(input.mapQuiz ?? {})
+    .sort((a, b) => b[1].at - a[1].at)
+    .flatMap(([id, r]) => {
+      const m = wordMapById(id);
+      if (!m) return [];
+      return r.miss.map(ja => m.words.find(w => w[0] === ja)).filter(Boolean).map(w => ({
+        kind: 'map' as const, ref: mapMissKey(id, w![0]), name: w![0],
+        text: `${w![0]}${w![1] ? `（${w![1]}）` : ''}＝${w![2]}`,
+        from: `出自：「${m.title}」圖鑑・實戰測驗答錯的詞`,
+      }));
+    })
+    .filter(it => !words.some(w => w.ref === it.name))   // 單字本裡已經有的不重複出
+    .slice(0, 3);
+
+  return [...words, ...maps, ...misses, ...jlpt, ...weak].slice(0, 10);
+}
+
+/**
+ * 後端只認 word／miss／jlpt／weak 四種（functions/src/quiz.ts 的 KINDS），不認的整筆丟掉。
+ * 圖鑑的詞性質就是「還不熟的單字」，當 word 送上去：不用為了一個標籤重新部署後端，
+ * 舊版後端也出得了題。出處小標和寫回看的是手機這邊的 kind，不受影響。
+ */
+export function toServerKind(kind: QuizItem['kind']): 'word' | 'miss' | 'jlpt' | 'weak' {
+  return kind === 'map' ? 'word' : kind;
 }

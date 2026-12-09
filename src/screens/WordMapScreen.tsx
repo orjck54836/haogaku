@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { View, Image, Text } from 'react-native';
 import { Pressable } from '../ui/Tap';
-import { Screen, T, Card, Button, RoundButton, SectionTitle } from '../ui';
+import { Screen, T, Card, Button, RoundButton, SectionTitle, ProgressBar } from '../ui';
 import { WineCard } from '../ui/brand';
 import SaveButton from '../ui/SaveButton';
 import { WordMapStrip } from '../ui/WordMapStrip';
@@ -68,6 +68,11 @@ export default function WordMapScreen({ route, navigation }: StackProps<'WordMap
   const word = map.words[sel];
   const photo = topicPhotos[map.photo];
   const quiz = d.progress.mapQuiz[map.id];
+  const okSet = new Set(quiz?.ok ?? []);
+  const missSet = new Set(quiz?.miss ?? []);
+  const savedN = map.words.filter(w => d.isSaved(w[0])).length;
+  // 答對過但最近又錯的算「還要練」，不重複算進說得出
+  const okNow = [...okSet].filter(j => !missSet.has(j)).length;
 
   return (
     <Screen edges={['bottom']}>
@@ -100,13 +105,22 @@ export default function WordMapScreen({ route, navigation }: StackProps<'WordMap
                   <View key={w[0]} style={{ position: 'absolute', left: s.x, top: s.y, width: s.w, alignItems: 'center' }}>
                     {hidden
                       ? <Masked />
-                      : <WordChip w={w} active={i === sel} onPress={() => setSel(i)} />}
+                      : <WordChip w={w} active={i === sel} onPress={() => setSel(i)}
+                          state={missSet.has(w[0]) ? 'miss' : okSet.has(w[0]) ? 'ok' : null} saved={d.isSaved(w[0])} />}
                   </View>
                 );
               })}
             </>
           ) : null}
         </View>
+        {/* 圈上的標記是他自己的紀錄：同一張圖每個人打開看到的不一樣，這是截圖帶不走的那一半 */}
+        {!locked && (okNow || missSet.size || savedN) ? (
+          <View style={{ flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: space.md, marginTop: space.md }}>
+            {okNow ? <Legend icon="checkmark-circle" color={t.success} label={`說得出 ${okNow}`} /> : null}
+            {missSet.size ? <Legend icon="alert-circle" color={t.gold} label={`還要練 ${missSet.size}`} /> : null}
+            {savedN ? <Legend icon="bookmark" color={t.primary} label={`收藏 ${savedN}`} /> : null}
+          </View>
+        ) : null}
       </Card>
 
       {locked ? (
@@ -135,8 +149,9 @@ export default function WordMapScreen({ route, navigation }: StackProps<'WordMap
             <View style={{ flex: 1 }}>
               <T variant="body" style={{ fontWeight: '700' }}>實戰測驗</T>
               <T variant="caption" color={t.sub} style={{ marginTop: 2 }}>
-                {quiz ? `已經學會 ${quiz.ok.length} / ${map.words.length} 個・最佳 ${quiz.best} / ${quiz.total}` : `看中文說出日文・${MAP_QUIZ_LEN} 題，打字或用說的都可以`}
+                {quiz ? `已經學會 ${quiz.ok.length} / ${map.words.length} 個${quiz.miss.length ? `・還有 ${quiz.miss.length} 個要練` : ''}` : `看中文說出日文・${MAP_QUIZ_LEN} 題，打字或用說的都可以`}
               </T>
+              {quiz ? <View style={{ marginTop: 6 }}><ProgressBar value={quiz.ok.length / map.words.length} height={5} /></View> : null}
             </View>
             <Ionicons name="chevron-forward" size={18} color={t.faint} />
           </View>
@@ -170,7 +185,11 @@ export default function WordMapScreen({ route, navigation }: StackProps<'WordMap
 }
 
 /** 圈上的一個詞：詞形（明體）→ 讀音 → 中文，和參考的單字圖一樣三行直排置中 */
-function WordChip({ w, active, onPress }: { w: MapWord; active: boolean; onPress: () => void }) {
+function WordChip({ w, active, onPress, state, saved }: {
+  w: MapWord; active: boolean; onPress: () => void;
+  /** ok＝實戰測驗說得出來；miss＝最近一次還說不出來 */
+  state: 'ok' | 'miss' | null; saved: boolean;
+}) {
   const t = useTheme();
   const [ja, kana, zh] = w;
   return (
@@ -188,6 +207,13 @@ function WordChip({ w, active, onPress }: { w: MapWord; active: boolean; onPress
         style={{ fontSize: 10, lineHeight: 14, fontFamily: fonts.serifRegular, color: t.faint }}>{kana}</Text> : null}
       <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
         style={{ fontSize: 12, lineHeight: 16, fontWeight: '700', color: t.primary }}>{zh}</Text>
+      {/* 標記壓在右上角而不是另起一行：一格的高度是固定的，多一行會撞到下一格 */}
+      {state || saved ? (
+        <View style={{ position: 'absolute', top: -4, right: -4, flexDirection: 'row', gap: 1 }}>
+          {state ? <Ionicons name={state === 'ok' ? 'checkmark-circle' : 'alert-circle'} size={13} color={state === 'ok' ? t.success : t.gold} /> : null}
+          {saved ? <Ionicons name="bookmark" size={11} color={t.primary} style={{ marginTop: 1 }} /> : null}
+        </View>
+      ) : null}
     </Pressable>
   );
 }
@@ -231,6 +257,16 @@ function WordNote({ mapId, ja, locked }: { mapId: string; ja: string; locked: bo
           <Ionicons name="volume-medium-outline" size={18} color={t.primary} style={{ marginTop: 4 }} />
         </Pressable>
       ))}
+    </View>
+  );
+}
+
+function Legend({ icon, color, label }: { icon: keyof typeof Ionicons.glyphMap; color: string; label: string }) {
+  const t = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+      <Ionicons name={icon} size={13} color={color} />
+      <T variant="caption" color={t.sub}>{label}</T>
     </View>
   );
 }

@@ -33,7 +33,7 @@ import { track, setUserProps } from '../lib/analytics';
 import { metaFirstLesson } from '../lib/metaAds';
 import { practicedToday, reminderHour, setYuiReminder, setStreakReminder } from '../lib/reminders';
 import { InboxMsg, nextDelivery, parseInbox, YUI_SCENARIO, yuiEventFor, yuiDailyFor, yuiQuizInvite, EVENT_DELAY_MS, INBOX_TTL_MS } from '../lib/inbox';
-import { LessonMiss, MAX_MISSES, missKey, quizMaterial, QUIZ_MIN } from '../lib/learner';
+import { LessonMiss, MAX_MISSES, missKey, mapMissKey, quizMaterial, QUIZ_MIN } from '../lib/learner';
 import { scenarioById } from '../content/scenarios';
 import { PlanId, planById, guestLimits } from '../content/plans';
 import { SavedReport, addReport, trimReports, makeReport, retentionOf, fetchReports, pushReport, dropReport, pruneReports, ChatNote, addChatNote } from '../lib/reports';
@@ -169,7 +169,13 @@ export type Progress = {
    */
   mapQuiz: Record<string, MapQuizRecord>;
 };
-export type MapQuizRecord = { best: number; total: number; ok: string[]; at: number };
+/**
+ * `miss` 是**最近一次還答錯的詞**：答對就移掉，所以它是「現在還不會」的那份。
+ * 和 ok 分開存是因為兩件事不一樣——答對過一次之後又忘了，ok 裡有它、miss 裡也有它。
+ * ゆい小考從這裡挑素材（learner.ts 的 quizMaterial），圖鑑上答錯的詞才會回來找他。
+ */
+export type MapQuizRecord = { best: number; total: number; ok: string[]; miss: string[]; at: number };
+const MAX_MAP_MISS = 18;
 /**
  * cefr／from／q 是 2026-12-09 才加的：後台要看每個人每一題怎麼答（adminLearner）。
  * 舊紀錄只有 at／vocab
@@ -203,7 +209,9 @@ function parseMapQuiz(v: unknown): Record<string, MapQuizRecord> {
   for (const [k, r] of Object.entries(v as Record<string, any>)) {
     if (r && typeof r.best === 'number' && Array.isArray(r.ok)) {
       out[k] = { best: r.best, total: typeof r.total === 'number' ? r.total : r.best,
-        ok: r.ok.filter((x: unknown) => typeof x === 'string'), at: typeof r.at === 'number' ? r.at : 0 };
+        ok: r.ok.filter((x: unknown) => typeof x === 'string'),
+        miss: Array.isArray(r.miss) ? r.miss.filter((x: unknown) => typeof x === 'string') : [],
+        at: typeof r.at === 'number' ? r.at : 0 };
     }
   }
   return out;
@@ -365,7 +373,7 @@ type DataCtx = Store & {
   answerJlpt: (qid: string, correct: boolean) => number;
   /** 程度測驗做完。不給 XP：可以無限重測，給了就是刷分 */
   /** 圖鑑測驗交卷：記最佳成績和答對過的詞，第一次答對的詞才給 XP。回這次拿到的 XP */
-  finishMapQuiz: (mapId: string, right: string[], total: number) => number;
+  finishMapQuiz: (mapId: string, right: string[], wrong: string[], total: number) => number;
   savePlacement: (r: PlacementResult, q?: PlacementQ[], from?: string) => void;
   /** 今天簽到＝抽籤。已經簽過回 null（今天的結果在 progress.omikuji） */
   checkin: () => OmikujiDraw | null;
@@ -796,7 +804,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     if (p.inbox && p.inbox.kind !== 'daily' && p.inbox.kind !== 'quiz' && now < p.inbox.deliverAt + INBOX_TTL_MS) return;
     // 紀錄夠出題、而且昨天和今天都沒考過，這天的問候換成小考邀請。
     // 隔天才一次：天天被考就從朋友變成老師，而問候本身也是讓人回來的理由
-    const material = quizMaterial({ words: ref.current.words, misses: p.misses, jlpt: p.jlpt, reports: ref.current.reports });
+    const material = quizMaterial({ words: ref.current.words, misses: p.misses, jlpt: p.jlpt, reports: ref.current.reports, mapQuiz: p.mapQuiz });
     const quiz = material.length >= QUIZ_MIN && p.quizDay !== day && p.quizDay !== yesterday();
     const line = quiz ? yuiQuizInvite(material) : yuiDailyFor(new Date(now));
     withProgress(q => ({
@@ -973,6 +981,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
     })),
     finishQuiz: resolved => withProgress(p => ({
       ...p, quizDay: today(), misses: p.misses.filter(m => !resolved.includes(missKey(m))),
+      // 小考答對的圖鑑錯詞也移掉：不然同一個詞會一直被ゆい拿出來考
+      mapQuiz: Object.fromEntries(Object.entries(p.mapQuiz).map(([id, r]) =>
+        [id, { ...r, miss: r.miss.filter(ja => !resolved.includes(mapMissKey(id, ja))) }])),
     })),
     reviewWord: (ja, known) => commit(s => ({
       ...s,
@@ -1021,7 +1032,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       }));
       return gain;
     },
-    finishMapQuiz: (mapId, right, total) => {
+    finishMapQuiz: (mapId, right, wrong, total) => {
       const prev = ref.current.progress.mapQuiz[mapId];
       const fresh = right.filter(ja => !prev?.ok.includes(ja));
       // 只給第一次答對的詞：同一張重考十次不該拿十次分，跟日檢同一條規則
@@ -1031,7 +1042,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
         const old = p.mapQuiz[mapId];
         return { ...p, mapQuiz: { ...p.mapQuiz, [mapId]: {
           best: Math.max(old?.best ?? 0, right.length), total,
-          ok: [...(old?.ok ?? []), ...fresh], at: Date.now(),
+          ok: [...(old?.ok ?? []), ...fresh],
+          // 新錯的放前面；這次答對的拿掉
+          miss: [...wrong, ...(old?.miss ?? []).filter(ja => !wrong.includes(ja) && !right.includes(ja))].slice(0, MAX_MAP_MISS),
+          at: Date.now(),
         } } };
       });
       return gain;

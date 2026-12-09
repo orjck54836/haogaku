@@ -87,7 +87,7 @@ export default function WordMapQuizScreen({ route, navigation }: StackProps<'Wor
     const right = answers.filter(a => a.ok).map(a => a.w[0]);
     // 收藏過的詞順便算一次複習：測驗本來就是在複習，分開記的話單字本的熟練度和這裡對不起來
     answers.forEach(a => { if (d.isSaved(a.w[0])) d.reviewWord(a.w[0], a.ok); });
-    const gain = d.finishMapQuiz(map.id, right, qs.length);
+    const gain = d.finishMapQuiz(map.id, right, answers.filter(a => !a.ok).map(a => a.w[0]), qs.length);
     track('map_quiz_finish', { id: map.id, score: right.length, total: qs.length,
       voice: answers.filter(a => a.via === 'voice').length });
     setDone({ gain });
