@@ -212,6 +212,8 @@ export function chatMemory(input: {
   streak?: number;
   /** 完成的課程數，要先把讀物排掉（見 isReadingLesson），不然數字會灌水 */
   lessons?: number;
+  /** 累計的毛病類別那一行（lib/habits.ts 的 habitMemo），放 weak 第一格 */
+  habit?: string;
 }): ChatMemory {
   const { scenarioId, reports, notes = [], words = [] } = input;
   const same = reports.filter(r => r.scenarioId === scenarioId);
@@ -222,7 +224,8 @@ export function chatMemory(input: {
 
   // 只看最近 5 份：半年前改掉的毛病再拿出來講，聽起來像在翻舊帳
   const seen = new Set<string>();
-  const weak: string[] = [];
+  // 類別那行放第一格：單場的原句只代表那一場，「助詞錯了 6 次」才是要一直盯的
+  const weak: string[] = input.habit ? [input.habit] : [];
   for (const r of reports.slice(0, 5)) {
     for (const im of r.report.improvements) {
       const k = clip(im.issue, 40);

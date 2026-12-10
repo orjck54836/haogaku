@@ -10,6 +10,7 @@ import { planById } from '../content/plans';
 import { retentionOf, RETENTION } from '../lib/reports';
 import { whenLabel } from '../lib/date';
 import { StackProps } from '../navigation';
+import HabitsCard from '../ui/HabitsCard';
 
 /**
  * 會話分析的歷史。
@@ -58,6 +59,8 @@ export default function ReportsScreen({ navigation }: StackProps<'Reports'>) {
 
   return (
     <Screen edges={['bottom']}>
+      {/* 放在列表上面：一份一份的分析是「那一場」，這張是「你這個人」，先看到後者 */}
+      <HabitsCard style={{ marginBottom: space.sm }} />
       <SectionTitle title="會話分析" ja="かいわぶんせき"
         right={<T variant="small" color={t.faint}>{list.length} 份</T>} />
 

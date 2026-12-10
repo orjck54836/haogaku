@@ -28,7 +28,8 @@ export type ChatReport = {
   missionComplete: boolean;
   summary: string;
   strengths: string[];
-  improvements: { issue: string; better: string; explanation: string }[];
+  /** cat 是新版後端才有的毛病類別（lib/habits.ts），舊紀錄沒有就用說明文字推 */
+  improvements: { issue: string; better: string; explanation: string; cat?: string }[];
   keyPhrases: { ja: string; zh: string }[];
   remaining: number;
 };

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { habitLog, topHabits, habitMemo } from '../lib/habits';
 import { View, TextInput, FlatList, KeyboardAvoidingView, Platform, Alert, ScrollView, ActivityIndicator, Keyboard } from 'react-native';
 import { Pressable } from '../ui/Tap';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -65,6 +66,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
       streak: d.progress.streak,
       // 讀物也記在 completed 裡，不排掉的話課程數會灌水（見 content/readings）
       lessons: d.progress.completed.filter(x => !isReadingLesson(x)).length,
+      habit: habitMemo(topHabits(habitLog(d.progress.habitLog, d.reports))),
     });
   }, []);
   const learner = useMemo(() => ({

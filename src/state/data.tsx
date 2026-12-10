@@ -36,6 +36,7 @@ import { InboxMsg, nextDelivery, parseInbox, YUI_SCENARIO, yuiEventFor, yuiDaily
 import { LessonMiss, MAX_MISSES, missKey, mapMissKey, quizMaterial, QUIZ_MIN } from '../lib/learner';
 import { scenarioById } from '../content/scenarios';
 import { PlanId, planById, guestLimits } from '../content/plans';
+import { HabitEntry, habitEntry, parseHabitLog, MAX_HABIT_LOG } from '../lib/habits';
 import { SavedReport, addReport, trimReports, makeReport, retentionOf, fetchReports, pushReport, dropReport, pruneReports, ChatNote, addChatNote } from '../lib/reports';
 import type { ChatReport } from '../lib/ai';
 import type { PlacementResult, PlacementQ } from '../lib/placement';
@@ -132,6 +133,11 @@ export type Progress = {
   lessonLog: LessonResult[];
   /** 最後一次做ゆい小考的日子。邀請隔天才再發一次，天天考就從朋友變成老師 */
   quizDay: string | null;
+  /**
+   * 每份會話分析留下的毛病類別（見 lib/habits.ts）。和 reports 分開存：
+   * 免費版分析只留 3 份，跟著分析一起被擠掉的話「老毛病」永遠只看得到最近 3 場
+   */
+  habitLog: HabitEntry[];
   /** 有學習的日子，最近兩週。週曆用（見 lib/streak.ts） */
   days: string[];
   /** 被保護卡補起來的日子 */
@@ -243,7 +249,7 @@ function isMember(entPlan: PlanId, profilePlan: PlanId) {
 
 const emptyStore: Store = {
   profile: { onboarded: false, nickname: '', jaName: '', intro: '', photo: '', goal: 'travel', startLevel: 'L2', dailyGoal: 50, speechRate: 1.0, leaderboard: true, plan: 'free' },
-  progress: { completed: [], xp: 0, streak: 0, lastDay: null, todayXp: { date: '', xp: 0 }, resume: null, chats: 0, aiRemaining: null, review: emptyReview, chatNotes: [], inbox: null, yuiWelcomed: false, yuiEventDay: null, yuiDailyDay: null, misses: [], lessonLog: [], quizDay: null,
+  progress: { completed: [], xp: 0, streak: 0, lastDay: null, todayXp: { date: '', xp: 0 }, resume: null, chats: 0, aiRemaining: null, review: emptyReview, chatNotes: [], inbox: null, yuiWelcomed: false, yuiEventDay: null, yuiDailyDay: null, misses: [], lessonLog: [], quizDay: null, habitLog: [],
     // 新的人先送一張：第一週最容易斷，斷在第三天的人幾乎不會再開始第二次
     days: [], frozenDays: [], freezes: 1, checkins: 0, lastCheckin: null, omikuji: null, omikujiSeen: [], jlpt: {}, jlptXp: [], placement: null, placementLog: [], mapQuiz: {}, mapTalk: {} },
   words: [],
@@ -988,7 +994,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
         reports: addReport(s.reports, entry, s.profile.plan),
         // 這個情境有正式分析了，中途離開那筆線索就過期了：
         // 留著會讓下一場的 prompt 同時說「上次聊完有分析」和「上次沒聊完就走」
-        progress: { ...s.progress, chatNotes: s.progress.chatNotes.filter(n => n.scenarioId !== scenarioId) },
+        progress: {
+          ...s.progress, chatNotes: s.progress.chatNotes.filter(n => n.scenarioId !== scenarioId),
+          habitLog: [habitEntry(entry), ...s.progress.habitLog].slice(0, MAX_HABIT_LOG),
+        },
       }));
       if (!uid) return;
       pushReport(uid, entry);
@@ -1150,6 +1159,7 @@ function merge(d: Partial<Store>): Store {
         ? d.progress.lessonLog.filter((r: any) => r && typeof r.id === 'string' && typeof r.at === 'number').slice(0, MAX_LESSON_LOG)
         : [],
       quizDay: typeof d.progress?.quizDay === 'string' ? d.progress.quizDay : null,
+      habitLog: parseHabitLog(d.progress?.habitLog),
       // 以下是連續保護和簽到，後來才加的。舊資料的週曆用 streak 往回推，不然更新後整排空白
       days: Array.isArray(d.progress?.days) ? d.progress.days
         : backfillDays(Number(d.progress?.streak) || 0, d.progress?.lastDay ?? null, today()),

@@ -9,6 +9,7 @@ import { TopBar, WineCard } from '../ui/brand';
 import { PlanButton } from '../ui/PlanButton';
 import { useTheme, space, radius, fonts } from '../theme';
 import { useData, REVIEW_BATCH } from '../state/data';
+import { MASTERED_BOX } from '../lib/mastery';
 import { speakJa, speakWord } from '../lib/speech';
 import { aiExample } from '../lib/ai';
 import { RootStack } from '../navigation';
@@ -23,7 +24,7 @@ export default function WordbookScreen() {
   const due = d.dueWords().length;
   // 統計那格照實寫總數，按鈕只講這一輪（見 REVIEW_BATCH）
   const batch = Math.min(due, REVIEW_BATCH);
-  const mastered = d.words.filter(w => w.box >= 3).length;
+  const mastered = d.words.filter(w => w.box >= MASTERED_BOX).length;
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState('');     // 正在產生的詞條（空字串＝閒置）
   const [open, setOpen] = useState<string | null>(null);   // 展開例句的詞條，一次只開一個

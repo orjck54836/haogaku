@@ -15,6 +15,7 @@ import { readingXp } from '../lib/rank';
 import { useReviewPrompt } from '../lib/useReviewPrompt';
 import ReviewCard from '../ui/ReviewCard';
 import { photoFor } from '../ui/images';
+import { wordStates } from '../lib/mastery';
 import FollowInvite from '../ui/FollowInvite';
 import { speakJa, speakWord, stopSpeech } from '../lib/speech';
 import { StackProps } from '../navigation';
@@ -64,18 +65,14 @@ export default function ReadingScreen({ route, navigation }: StackProps<'Reading
    * 但「你的字」一篇通常只有幾個，標出來是在說「這個你見過」，不會切碎排版。
    * 只比對文章裡的實際詞形：收藏的若是辭書形、文章是活用形就對不上，寧可漏標也不亂標
    */
-  const mine = useMemo(() => {
-    const m = new Map<string, 'saved' | 'miss'>();
-    for (const r of Object.values(d.progress.mapQuiz)) for (const ja of r.miss) m.set(ja, 'miss');
-    for (const w of d.words) m.set(w.ja, 'saved');
-    return m;
-  }, [d.words, d.progress.mapQuiz]);
+  const mine = useMemo(() => wordStates({ words: d.words, mapQuiz: d.progress.mapQuiz }), [d.words, d.progress.mapQuiz]);
   const mineHere = useMemo(() => {
     const seen = new Set<string>();
     for (const line of segments) for (const x of line) if (x.word && mine.has(x.word.w)) seen.add(x.word.w);
     return seen.size;
   }, [segments, mine]);
-  const pickedWord = picked ? d.words.find(w => w.ja === picked.word.w) : undefined;
+  const pickedInfo = picked ? mine.get(picked.word.w) : undefined;
+  const pickedWord = pickedInfo?.saved;
   /** 收藏時帶上那一句（Word.ctx）：複習時還給他，「在哪裡看過」才接得回去 */
   const ctxOf = (i: number) => ({ ja: r.lines[i].ja, ...(r.lines[i].zh ? { zh: r.lines[i].zh } : {}) });
   /** 文末單字表是辭書形，找它在文章裡第一次出現的那一行 */
@@ -173,7 +170,7 @@ export default function ReadingScreen({ route, navigation }: StackProps<'Reading
           {mineHere ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 }}>
               <View style={{ width: 13, height: 13, borderRadius: radius.pill, backgroundColor: t.goldSoft, borderWidth: 1, borderColor: t.gold }} />
-              <T variant="caption" color={t.faint}>{`底色標的是你收藏過或還在練的字（${mineHere} 個）`}</T>
+              <T variant="caption" color={t.faint}>{`底色標的是你學過的字（${mineHere} 個），點了看你記到哪`}</T>
             </View>
           ) : null}
 
@@ -289,14 +286,16 @@ export default function ReadingScreen({ route, navigation }: StackProps<'Reading
                   <T style={{ fontSize: 16, lineHeight: 24, marginTop: 6 }} color={t.sub}>{picked.word.zh}</T>
                 ) : null}
                 {/* 認得出「這個我存過」比再看一次意思有用：它告訴他上次在哪裡遇過、現在記到哪 */}
-                {pickedWord ? (
+                {pickedInfo?.mapMiss ? (
+                  <T variant="caption" color={t.warning} style={{ marginTop: 6 }}>{'圖鑑測驗裡你上次說不出這個字'}</T>
+                ) : pickedWord ? (
                   <T variant="caption" color={t.warning} style={{ marginTop: 6 }}>
                     {/* 在這篇收藏的就不重講出處：剛按下收藏就看到「你在這篇收藏過」是廢話 */}
                     {pickedWord.source === `讀物・${r.titleZh}` ? `已收藏・熟練度 ${pickedWord.box}/4`
                       : `你在「${pickedWord.source}」收藏過・熟練度 ${pickedWord.box}/4`}
                   </T>
-                ) : mine.get(picked.word.w) === 'miss' ? (
-                  <T variant="caption" color={t.warning} style={{ marginTop: 6 }}>{'圖鑑測驗裡你還說不出這個字'}</T>
+                ) : pickedInfo ? (
+                  <T variant="caption" color={t.success} style={{ marginTop: 6 }}>{'圖鑑測驗裡你說得出這個字'}</T>
                 ) : null}
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>

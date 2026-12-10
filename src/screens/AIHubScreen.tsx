@@ -18,12 +18,14 @@ import { whenLabel } from '../lib/date';
 import YuiMessage, { useYuiInbox, openYui } from '../ui/YuiMessage';
 import { YUI_SCENARIO } from '../lib/inbox';
 import { quizMaterial, QUIZ_MIN } from '../lib/learner';
+import { habitLog, topHabits, HABIT_LABEL } from '../lib/habits';
 
 export default function AIHubScreen() {
   const t = useTheme();
   const nav = useNavigation<NativeStackNavigationProp<RootStack>>();
   const d = useData();
   const { reports } = d;
+  const habit = topHabits(habitLog(d.progress.habitLog, reports), Date.now(), 1)[0];
 
   /**
    * 和「自己去跟別的 AI 聊天」最大的差別就是這塊：那邊每開一個新對話都是初次見面，
@@ -128,7 +130,9 @@ export default function AIHubScreen() {
             <View style={{ flex: 1 }}>
               <T variant="heading">會話分析紀錄</T>
               <T variant="caption" color={t.sub} style={{ marginTop: 2 }}>
-                {`${reports.length} 份・最近一次 ${whenLabel(reports[0].at)}`}
+                {/* 有老毛病就講老毛病：「助詞卡了 6 次」比「3 份分析」更讓人想點進去看 */}
+                {habit ? `最常卡在${HABIT_LABEL[habit.cat].name}（${habit.total} 次）・${reports.length} 份分析`
+                  : `${reports.length} 份・最近一次 ${whenLabel(reports[0].at)}`}
               </T>
             </View>
             <Ionicons name="chevron-forward" size={18} color={t.faint} />
@@ -164,8 +168,9 @@ export default function AIHubScreen() {
 
 /** 「單字本 4・答錯的題 2」 */
 function quizSummary(items: { kind: string }[]): string {
-  const zh: Record<string, string> = { word: '單字本', miss: '答錯的題', jlpt: '日檢錯題', weak: '會話分析' };
+  // 新增素材種類要一起補（learner.ts 的 QuizItem.kind），不然畫面上會印出「undefined 3」
+  const zh: Record<string, string> = { word: '單字本', miss: '答錯的題', jlpt: '日檢錯題', weak: '會話分析', map: '圖鑑錯詞' };
   const n: Record<string, number> = {};
   for (const it of items) n[it.kind] = (n[it.kind] ?? 0) + 1;
-  return Object.keys(n).map(k => `${zh[k]} ${n[k]}`).join('・');
+  return Object.keys(n).filter(k => zh[k]).map(k => `${zh[k]} ${n[k]}`).join('・');
 }

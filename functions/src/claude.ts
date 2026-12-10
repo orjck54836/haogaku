@@ -109,7 +109,8 @@ export const reportSchema = obj({
   missionComplete: { type: 'boolean' },
   summary: str,
   strengths: arr(str),
-  improvements: arr(obj({ issue: str, better: str, explanation: str })),
+  // cat 是毛病類別，手機用來累計「老毛病」（src/lib/habits.ts）。清單兩邊要一樣
+  improvements: arr(obj({ issue: str, better: str, explanation: str, cat: { type: 'string', enum: ['particle', 'conj', 'tense', 'polite', 'structure', 'word', 'other'] } })),
   keyPhrases: arr(obj({ ja: str, zh: str })),
 });
 

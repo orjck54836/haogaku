@@ -9,6 +9,8 @@ import { scenarioById } from '../content/scenarios';
 import { StackProps } from '../navigation';
 import { CHAT_XP } from '../lib/rank';
 import { whenLabel } from '../lib/date';
+import { useData } from '../state/data';
+import { habitLog, catOf, nthTime, HABIT_LABEL } from '../lib/habits';
 
 const labels: Record<string, string> = { grammar: '文法', vocabulary: '用詞', politeness: '禮貌程度', fluency: '流暢度' };
 
@@ -18,6 +20,10 @@ export default function ReportScreen({ route, navigation }: StackProps<'Report'>
   // 從歷史點進來的那次 XP 早就給過了，再印一次 +XP 會讓人以為又加了一次
   const fresh = !savedAt;
   const scenario = scenarioById(route.params.scenarioId)!;
+  const d = useData();
+  // 剛做完的那份 saveReport 已經寫進去了，用「現在」當截止點就會算到它
+  const log = habitLog(d.progress.habitLog, d.reports);
+  const upTo = savedAt ?? Date.now();
   const color = (n: number) => (n >= 80 ? t.success : n >= 60 ? t.primary : t.warning);
   /**
    * 會話拿高分是另一個「心情最好」的時刻，而且常常比上完一堂課更有成就感。
@@ -76,6 +82,18 @@ export default function ReportScreen({ route, navigation }: StackProps<'Report'>
           {report.improvements.map((m, i) => (
             <View key={i}>
               {i > 0 ? <View style={{ marginVertical: space.md }}><Divider /></View> : null}
+              {(() => {
+                // 「這是你第 3 次卡在助詞」：單場的錯變成看得到的模式。第 1 次只標類別，不講次數
+                const c = catOf(m);
+                if (c === 'other') return null;
+                const n = nthTime(log, c, upTo);
+                return (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                    <Pill label={HABIT_LABEL[c].name} color={n >= 2 ? t.warning : t.sub} bg={n >= 2 ? t.goldSoft : t.surface2} />
+                    {n >= 2 ? <T variant="caption" color={t.warning} style={{ fontWeight: '700' }}>{`這是你第 ${n} 次卡在這裡`}</T> : null}
+                  </View>
+                );
+              })()}
               <T variant="small" color={t.sub}>{m.issue}</T>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 }}>
                 <T style={{ fontWeight: '800', flex: 1, fontSize: 16 }}>{m.better}</T>
