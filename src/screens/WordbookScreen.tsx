@@ -8,7 +8,7 @@ import { Screen, Sheet, T, Card, Button, Rule, RoundButton, SectionTitle } from 
 import { TopBar, WineCard } from '../ui/brand';
 import { PlanButton } from '../ui/PlanButton';
 import { useTheme, space, radius, fonts } from '../theme';
-import { useData } from '../state/data';
+import { useData, REVIEW_BATCH } from '../state/data';
 import { speakJa, speakWord } from '../lib/speech';
 import { aiExample } from '../lib/ai';
 import { RootStack } from '../navigation';
@@ -21,6 +21,8 @@ export default function WordbookScreen() {
   const nav = useNavigation<NativeStackNavigationProp<RootStack>>();
   const d = useData();
   const due = d.dueWords().length;
+  // 統計那格照實寫總數，按鈕只講這一輪（見 REVIEW_BATCH）
+  const batch = Math.min(due, REVIEW_BATCH);
   const mastered = d.words.filter(w => w.box >= 3).length;
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState('');     // 正在產生的詞條（空字串＝閒置）
@@ -123,7 +125,7 @@ export default function WordbookScreen() {
               <T variant="small" color="rgba(255,255,255,0.72)">たんごちょう</T>
               <T variant="title" color="#FFFFFF" style={{ marginTop: 2 }}>單字本</T>
             </View>
-            {due ? <RoundButton icon="repeat" accessibilityLabel={`開始複習 ${due} 個單字`}
+            {due ? <RoundButton icon="repeat" accessibilityLabel={`開始複習 ${batch} 個單字`}
               onPress={() => nav.navigate('Review')} /> : null}
           </View>
 
@@ -141,7 +143,7 @@ export default function WordbookScreen() {
       </View>
 
       <Sheet>
-        <Button label={due ? `開始複習（${due}）` : '今天沒有要複習的單字'} icon="repeat"
+        <Button label={due ? `開始複習（${batch}）` : '今天沒有要複習的單字'} icon="repeat"
           disabled={!due} onPress={() => nav.navigate('Review')} />
 
         {/* 自己加單字：放在複習按鈕下面、列表上面。列表空的時候也要在，

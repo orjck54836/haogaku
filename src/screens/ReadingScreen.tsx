@@ -58,6 +58,32 @@ export default function ReadingScreen({ route, navigation }: StackProps<'Reading
     () => r.lines.map((l, i) => segmentLine(l.ja, wordsForLine(r.id, i))),
     [r.id, r.lines],
   );
+  /**
+   * 他自己的字：收藏過的，和圖鑑測驗還說不出來的。
+   * 這兩種在文章裡淡淡標出來——可點的詞不標（一半以上的字都可點，標了整行都是線），
+   * 但「你的字」一篇通常只有幾個，標出來是在說「這個你見過」，不會切碎排版。
+   * 只比對文章裡的實際詞形：收藏的若是辭書形、文章是活用形就對不上，寧可漏標也不亂標
+   */
+  const mine = useMemo(() => {
+    const m = new Map<string, 'saved' | 'miss'>();
+    for (const r of Object.values(d.progress.mapQuiz)) for (const ja of r.miss) m.set(ja, 'miss');
+    for (const w of d.words) m.set(w.ja, 'saved');
+    return m;
+  }, [d.words, d.progress.mapQuiz]);
+  const mineHere = useMemo(() => {
+    const seen = new Set<string>();
+    for (const line of segments) for (const x of line) if (x.word && mine.has(x.word.w)) seen.add(x.word.w);
+    return seen.size;
+  }, [segments, mine]);
+  const pickedWord = picked ? d.words.find(w => w.ja === picked.word.w) : undefined;
+  /** 收藏時帶上那一句（Word.ctx）：複習時還給他，「在哪裡看過」才接得回去 */
+  const ctxOf = (i: number) => ({ ja: r.lines[i].ja, ...(r.lines[i].zh ? { zh: r.lines[i].zh } : {}) });
+  /** 文末單字表是辭書形，找它在文章裡第一次出現的那一行 */
+  const lineOf = (ja: string) => {
+    const i = segments.findIndex(line => line.some(x => x.word?.w === ja));
+    return i >= 0 ? i : r.lines.findIndex(l => l.ja.includes(ja));
+  };
+
   const [justDone, setJustDone] = useState(false);
   const xp = readingXp(r.level);
   // reviewing：這次完成被評價詢問用掉了，底下就不掛 IG 邀請
@@ -144,6 +170,12 @@ export default function ReadingScreen({ route, navigation }: StackProps<'Reading
               <T variant="caption" color={t.faint}>{'點日文裡的單字可以看意思'}</T>
             </View>
           ) : null}
+          {mineHere ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 }}>
+              <View style={{ width: 13, height: 13, borderRadius: radius.pill, backgroundColor: t.goldSoft, borderWidth: 1, borderColor: t.gold }} />
+              <T variant="caption" color={t.faint}>{`底色標的是你收藏過或還在練的字（${mineHere} 個）`}</T>
+            </View>
+          ) : null}
 
           <View style={{ marginTop: space.xl, gap: space.lg }}>
             {r.lines.map((l, i) => {
@@ -158,6 +190,7 @@ export default function ReadingScreen({ route, navigation }: StackProps<'Reading
                       {segments[i].map((s, k) => {
                         if (!s.word) return s.text;
                         const on = picked?.i === i && picked.word.w === s.word.w;
+                        const own = mine.has(s.word.w);
                         return (
                           <Text key={k} suppressHighlighting accessibilityRole="button"
                             accessibilityLabel={`${s.text}：看意思`}
@@ -165,7 +198,7 @@ export default function ReadingScreen({ route, navigation }: StackProps<'Reading
                             onPress={() => { trackTap('查生字'); pickWord(i, s.word!); }}
                             style={{
                               color: on ? '#FFFFFF' : t.heading,
-                              backgroundColor: on ? t.primary : undefined,
+                              backgroundColor: on ? t.primary : own ? t.goldSoft : undefined,
                             }}>
                             {/* 可點的詞**不加底線**。實測平均有 53% 的字是可點的，
                                 再淡的底線都會變成整行畫線，日文排版整個被切碎。
@@ -203,7 +236,8 @@ export default function ReadingScreen({ route, navigation }: StackProps<'Reading
                     <T variant="caption" color={t.faint} style={{ marginTop: 1 }}>{w.reading}</T>
                   </Pressable>
                   <T variant="small" color={t.sub} style={{ maxWidth: 130, textAlign: 'right' }}>{w.zh}</T>
-                  <SaveButton ja={w.ja} kana={kanaFor(r.id, w.ja)} zh={w.zh} source={`讀物・${r.titleZh}`} compact />
+                  <SaveButton ja={w.ja} kana={kanaFor(r.id, w.ja)} zh={w.zh} source={`讀物・${r.titleZh}`} compact
+                    ctx={lineOf(w.ja) >= 0 ? ctxOf(lineOf(w.ja)) : undefined} />
                 </View>
               </View>
             ))}
@@ -254,13 +288,23 @@ export default function ReadingScreen({ route, navigation }: StackProps<'Reading
                 {picked.word.zh !== picked.word.w || picked.word.kana === picked.word.w ? (
                   <T style={{ fontSize: 16, lineHeight: 24, marginTop: 6 }} color={t.sub}>{picked.word.zh}</T>
                 ) : null}
+                {/* 認得出「這個我存過」比再看一次意思有用：它告訴他上次在哪裡遇過、現在記到哪 */}
+                {pickedWord ? (
+                  <T variant="caption" color={t.warning} style={{ marginTop: 6 }}>
+                    {/* 在這篇收藏的就不重講出處：剛按下收藏就看到「你在這篇收藏過」是廢話 */}
+                    {pickedWord.source === `讀物・${r.titleZh}` ? `已收藏・熟練度 ${pickedWord.box}/4`
+                      : `你在「${pickedWord.source}」收藏過・熟練度 ${pickedWord.box}/4`}
+                  </T>
+                ) : mine.get(picked.word.w) === 'miss' ? (
+                  <T variant="caption" color={t.warning} style={{ marginTop: 6 }}>{'圖鑑測驗裡你還說不出這個字'}</T>
+                ) : null}
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
                 <RoundButton icon="volume-high" size={38} bg={t.primarySoft} fg={t.primary}
                   tapId="播放生字" accessibilityLabel={`播放 ${picked.word.w}`}
                   onPress={() => { stopSpeech(); speakWord(picked.word.w, picked.word.kana); }} />
                 <SaveButton ja={picked.word.w} kana={picked.word.kana} zh={picked.word.zh}
-                  source={`讀物・${r.titleZh}`} compact />
+                  source={`讀物・${r.titleZh}`} ctx={ctxOf(picked.i)} compact />
                 <RoundButton icon="close" size={38} bg={t.bg} fg={t.sub}
                   accessibilityLabel="關閉" onPress={() => setPicked(null)} />
               </View>

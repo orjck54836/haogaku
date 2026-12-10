@@ -258,6 +258,41 @@ export function yuiQuizInvite(material: { kind: string; name: string }[]): { ja:
   return { ja: 'この前の会話のこと、ちょっとクイズにしたよ！', zh: '我把上次聊天時卡住的地方出成小考了，試試看！' };
 }
 
+/**
+ * 週日的回顧：把這一週他實際做了什麼講給他聽。
+ *
+ * ## 為什麼要有這個
+ *
+ * 每天的問候誰都寫得出來；「你這週上了 3 堂、存了 5 個字，像是かため」只有看得到他紀錄的人講得出來。
+ * 一週一次剛好：天天報數字是成績單，一週一次是有人注意到你。
+ *
+ * - 數字只講做了的，不講沒做的（「這週只上了 1 堂」聽起來是在數落）。兩樣都是 0 就不傳，退回一般問候。
+ * - 點名一個他這週存的字：數字證明有人在數，詞證明有人在看。
+ * - 結尾固定（WEEKLY_TAIL），點開時靠它認出要給哪組回覆提示——開頭每週都不一樣。
+ * - 種類走 'daily'：一樣不進推播、不滑橫幅，點開一樣進對話，不必為它多一條分流。
+ */
+const WEEKLY_TAIL = '来週は何をがんばりたい？';
+const WEEKLY_HELP = {
+  hints: [{ ja: '単語をがんばりたいです。', zh: '想加強單字。' }, { ja: '会話をがんばりたいです。', zh: '想加強會話。' }],
+  frame: { ja: '来週は＿＿をがんばりたいです。', zh: '下週想加強＿＿。', options: ['単語', '会話', '漢字'] },
+};
+
+export function yuiWeeklyFor(week: { lessons: number; words: string[] }): { ja: string; zh: string } | null {
+  const { lessons } = week;
+  const n = week.words.length;
+  if (!lessons && !n) return null;
+  // 收藏的也可能是一整句，點名要挑短的詞：「「すみません、これください」も覚えてる？」唸起來很怪
+  const pick = week.words.find(w => w.length <= 8);
+  // 一定要有動詞收尾：「レッスンを3回、単語を2個。」是報表不是朋友在說話
+  const jaParts = lessons && n ? `レッスンを${lessons}回やって、新しい単語も${n}個保存したね！`
+    : lessons ? `レッスンを${lessons}回やったね！` : `新しい単語を${n}個保存したね！`;
+  const zhParts = [lessons ? `上了 ${lessons} 堂課` : '', n ? `存了 ${n} 個新單字` : ''].filter(Boolean).join('、');
+  return {
+    ja: `今週もおつかれさま！${jaParts}${pick ? `「${pick}」、覚えてる？` : ''}${WEEKLY_TAIL}`,
+    zh: `這週辛苦了！你${zhParts}。${pick ? `「${pick}」還記得嗎？` : ''}下週想加強什麼？`,
+  };
+}
+
 /** 用「第幾天」輪，不隨機：連兩天抽到同一句，她就像一台機器 */
 export function yuiDailyFor(now = new Date()): { ja: string; zh: string } {
   const h = now.getHours();
@@ -271,6 +306,7 @@ export function yuiDailyFor(now = new Date()): { ja: string; zh: string } {
 /** 點她的訊息進對話時，第一句要給的提示。認不出來（followUp 是 AI 寫的）就回 undefined */
 export function eventHints(ja: string): Pick<EventLine, 'hints' | 'frame'> | undefined {
   if (ja.endsWith(READING_TAIL)) return READING_HELP;
+  if (ja.endsWith(WEEKLY_TAIL)) return WEEKLY_HELP;
   return [...Object.values(byCategory), KANA_LINE, STUDY_LINE, ...Object.values(DAILY).flat()].find(l => l.ja === ja);
 }
 

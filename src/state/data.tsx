@@ -32,7 +32,7 @@ import { lessonRef } from '../content/curriculum';
 import { track, setUserProps } from '../lib/analytics';
 import { metaFirstLesson } from '../lib/metaAds';
 import { practicedToday, reminderHour, setYuiReminder, setStreakReminder } from '../lib/reminders';
-import { InboxMsg, nextDelivery, parseInbox, YUI_SCENARIO, yuiEventFor, yuiDailyFor, yuiQuizInvite, EVENT_DELAY_MS, INBOX_TTL_MS } from '../lib/inbox';
+import { InboxMsg, nextDelivery, parseInbox, YUI_SCENARIO, yuiEventFor, yuiDailyFor, yuiWeeklyFor, yuiQuizInvite, EVENT_DELAY_MS, INBOX_TTL_MS } from '../lib/inbox';
 import { LessonMiss, MAX_MISSES, missKey, mapMissKey, quizMaterial, QUIZ_MIN } from '../lib/learner';
 import { scenarioById } from '../content/scenarios';
 import { PlanId, planById, guestLimits } from '../content/plans';
@@ -199,6 +199,12 @@ export type Word = {
    */
   kana?: string;
   examples?: { ja: string; kana: string; zh: string }[];
+  /**
+   * 收藏當下他正在讀的那一句（目前只有讀物會帶）。選填，舊資料不必遷移。
+   * `source` 只講得出「讀物・某篇」，複習時想不起來的往往不是意思，是「在哪裡看過」——
+   * 把原句還給他，記憶才接得回去。這也是通用 AI 給不了的：它不知道他在哪一句停下來查字。
+   */
+  ctx?: { ja: string; zh?: string };
 };
 
 /**
@@ -245,6 +251,21 @@ const emptyStore: Store = {
 };
 
 const INTERVALS = [0, 1, 3, 7, 14]; // 熟練度對應的複習間隔（天）
+
+/**
+ * 一輪複習最多幾個。
+ *
+ * 幾天沒開的人回來會看到「待複習 80」，而那個數字本身就是讓人關掉 App 的理由——
+ * 待辦堆太高，第一個都不想開始。所以入口只講「這一輪」的量，一輪做完想繼續再給下一批；
+ * 沒排進這輪的字照樣留在待複習裡，明天自然輪到，不會不見。
+ * 20 是一輪大約 5 分鐘：首頁「下一站」那種順手做完的長度。
+ */
+export const REVIEW_BATCH = 20;
+
+/** 這一輪要複習哪幾個：拖最久的先，同一天到期的熟練度低的先（最快忘掉的那些） */
+export function reviewBatch(due: Word[]): Word[] {
+  return [...due].sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : a.box - b.box)).slice(0, REVIEW_BATCH);
+}
 const localKey = (uid: string) => `haogaku-v2-${uid}`;
 
 /**
@@ -373,7 +394,7 @@ type DataCtx = Store & {
   clearInbox: () => void;
   removeReport: (id: string) => void;
   isSaved: (ja: string) => boolean;
-  toggleWord: (w: { ja: string; kana?: string; zh?: string; source: string }) => void;
+  toggleWord: (w: { ja: string; kana?: string; zh?: string; source: string; ctx?: { ja: string; zh?: string } }) => void;
   /** 手打新增。已經收藏過的回 false，讓畫面知道要說「已經在單字本裡了」 */
   addWord: (w: Omit<Word, 'savedAt' | 'box' | 'due'>) => boolean;
   /** 補上 AI 產生的內容（例句失敗後重試用），不動複習進度 */
@@ -821,8 +842,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
     // 紀錄夠出題、而且昨天和今天都沒考過，這天的問候換成小考邀請。
     // 隔天才一次：天天被考就從朋友變成老師，而問候本身也是讓人回來的理由
     const material = quizMaterial({ words: ref.current.words, misses: p.misses, jlpt: p.jlpt, reports: ref.current.reports, mapQuiz: p.mapQuiz });
-    const quiz = material.length >= QUIZ_MIN && p.quizDay !== day && p.quizDay !== yesterday();
-    const line = quiz ? yuiQuizInvite(material) : yuiDailyFor(new Date(now));
+    // 週日換成回顧（見 yuiWeeklyFor），排在小考前面：一週一次，小考隔天就有下一次
+    const weekly = new Date(now).getDay() === 0 ? yuiWeeklyFor({
+      lessons: p.lessonLog.filter(r => now - r.at < 7 * 86400000 && !isReadingLesson(r.id)).length,
+      words: ref.current.words.filter(w => now - w.savedAt < 7 * 86400000).map(w => w.ja),
+    }) : null;
+    const quiz = !weekly && material.length >= QUIZ_MIN && p.quizDay !== day && p.quizDay !== yesterday();
+    const line = weekly ?? (quiz ? yuiQuizInvite(material) : yuiDailyFor(new Date(now)));
     withProgress(q => ({
       ...q, yuiWelcomed: true, yuiDailyDay: day,
       inbox: { id: `${quiz ? 'q' : 'd'}${now}`, ja: line.ja, zh: line.zh, kind: quiz ? 'quiz' : 'daily', deliverAt: now },

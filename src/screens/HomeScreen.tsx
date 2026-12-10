@@ -15,7 +15,7 @@ import { PlanButton } from '../ui/PlanButton';
 import { RankStrip } from '../ui/RankCard';
 import { photoFor } from '../ui/images';
 import { useTheme, space, radius, fonts } from '../theme';
-import { useData } from '../state/data';
+import { useData, REVIEW_BATCH } from '../state/data';
 import { nextLesson, lessonRef, recommendedTopics, topicProgress, collectionOf, collectionMeta } from '../content/curriculum';
 import { categories } from '../content/topics';
 import { slang, todaySlangIndex } from '../content/slang';
@@ -56,7 +56,8 @@ export default function HomeScreen() {
 
   const resumeRef = progress.resume ? lessonRef(progress.resume.lessonId) : undefined;
   const next = resumeRef ?? nextLesson(progress.completed, profile.goal, profile.startLevel);
-  const due = d.dueWords().length;
+  // 只講這一輪的量（REVIEW_BATCH）：掛著「80」的格子沒人想點
+  const due = Math.min(d.dueWords().length, REVIEW_BATCH);
   const recs = recommendedTopics(profile.goal, profile.startLevel, progress.completed, 8);
   const chatTopic = recs[0];
   const w = slang[todaySlangIndex()];

@@ -4,7 +4,7 @@ import { Pressable } from '../ui/Tap';
 import { Ionicons } from '@expo/vector-icons';
 import { Screen, T, Card, Button, ProgressBar, Pill, IconName } from '../ui';
 import { useTheme, space, radius, fonts } from '../theme';
-import { useData, Word } from '../state/data';
+import { useData, Word, reviewBatch } from '../state/data';
 import { slang } from '../content/slang';
 import { speakJa, speakWord } from '../lib/speech';
 import { StackProps } from '../navigation';
@@ -32,23 +32,30 @@ const normalize = (s: string) => s.trim().replace(/[\s　]/g, '').replace(/[。�
 export default function ReviewScreen({ navigation }: StackProps<'Review'>) {
   const t = useTheme();
   const d = useData();
-  const due = useMemo(() => d.dueWords(), []);
+  // 一次只拿一輪（REVIEW_BATCH）。開頁當下定住：複習中答過的字 due 會往後跳，邊做邊重算的話清單會一直縮
+  const [due, setDue] = useState(() => reviewBatch(d.dueWords()));
   const [mode, setMode] = useState<Mode | null>(null);
+  /** 這一輪以外還在排隊的（包含剛剛按「還不熟」又排回今天的） */
+  const rest = d.dueWords().filter(w => !due.some(x => x.ja === w.ja)).length;
 
   if (!due.length) return <Done known={0} total={0} onClose={() => navigation.goBack()} />;
-  if (!mode) return <ModePicker due={due} onPick={setMode} onClose={() => navigation.goBack()} />;
-  return <Session mode={mode} due={due} allWords={d.words} onClose={() => navigation.goBack()} onAgain={() => setMode(null)} />;
+  if (!mode) return <ModePicker due={due} rest={rest} onPick={setMode} onClose={() => navigation.goBack()} />;
+  return <Session mode={mode} due={due} allWords={d.words} rest={rest} onClose={() => navigation.goBack()} onAgain={() => setMode(null)}
+    onNext={() => { setDue(reviewBatch(d.dueWords())); setMode(null); }} />;
 }
 
 /** 先選練法。沒有中文翻譯的單字只能用字卡，所以選項會標出各自能練幾個 */
-function ModePicker({ due, onPick, onClose }: { due: Word[]; onPick: (m: Mode) => void; onClose: () => void }) {
+function ModePicker({ due, rest, onPick, onClose }: { due: Word[]; rest: number; onPick: (m: Mode) => void; onClose: () => void }) {
   const t = useTheme();
   const withZh = due.filter(w => w.zh).length;
   return (
     <Screen edges={['bottom']}>
       <T variant="caption" color={t.faint}>ふくしゅう</T>
-      <T variant="display" style={{ fontSize: 30, lineHeight: 38, marginTop: 2 }}>今天要複習 {due.length} 個</T>
-      <T variant="small" color={t.sub} style={{ marginTop: space.sm }}>選一種練法。同一批字換個方式練，記得比較牢。</T>
+      <T variant="display" style={{ fontSize: 30, lineHeight: 38, marginTop: 2 }}>{rest ? `這一輪先複習 ${due.length} 個` : `今天要複習 ${due.length} 個`}</T>
+      {/* 堆了很多的人最需要聽到的是「其他的不會不見」，不然他會覺得只做 20 個等於沒做完 */}
+      <T variant="small" color={t.sub} style={{ marginTop: space.sm }}>
+        {rest ? `拖最久的先練。另外 ${rest} 個還排著，不會不見，明天再來也可以。` : '選一種練法。同一批字換個方式練，記得比較牢。'}
+      </T>
 
       <View style={{ gap: space.md, marginTop: space.xl }}>
         {MODES.map(m => {
@@ -77,8 +84,8 @@ function ModePicker({ due, onPick, onClose }: { due: Word[]; onPick: (m: Mode) =
   );
 }
 
-function Session({ mode, due, allWords, onClose, onAgain }: {
-  mode: Mode; due: Word[]; allWords: Word[]; onClose: () => void; onAgain: () => void;
+function Session({ mode, due, allWords, rest, onClose, onAgain, onNext }: {
+  mode: Mode; due: Word[]; allWords: Word[]; rest: number; onClose: () => void; onAgain: () => void; onNext: () => void;
 }) {
   const t = useTheme();
   const d = useData();
@@ -122,7 +129,7 @@ function Session({ mode, due, allWords, onClose, onAgain }: {
     setI(i + 1);
   }
 
-  if (!w) return <Done known={known} total={queue.length} onClose={onClose} onAgain={onAgain} />;
+  if (!w) return <Done known={known} total={queue.length} rest={rest} onClose={onClose} onAgain={onAgain} onNext={onNext} />;
 
   const correct = mode === 'write' ? normalize(typed) === normalize(w.ja) : picked !== null && options[picked] === w.ja;
 
@@ -152,6 +159,7 @@ function Session({ mode, due, allWords, onClose, onAgain }: {
                   {w.examples?.[0]?.zh ? (
                     <T variant="small" color={t.sub} style={{ marginTop: 3, textAlign: 'center' }}>{w.examples[0].zh}</T>
                   ) : null}
+                  {w.ctx ? <MetHere ctx={w.ctx} /> : null}
                   <T variant="caption" color={t.faint} style={{ marginTop: space.md }}>來自：{w.source}</T>
                 </> : <T variant="small" color={t.faint} style={{ marginTop: space.lg }}>點一下看意思</T>}
               </Card>
@@ -194,6 +202,7 @@ function Session({ mode, due, allWords, onClose, onAgain }: {
                       </Pressable>
                     );
                   })}
+                  {picked !== null && w.ctx ? <MetHere ctx={w.ctx} /> : null}
                 </View>
               ) : (
                 <View style={{ marginTop: space.lg }}>
@@ -216,6 +225,7 @@ function Session({ mode, due, allWords, onClose, onAgain }: {
                       <T style={{ fontSize: 22, lineHeight: 32, fontFamily: fonts.serifMedium, marginTop: 4 }} color={t.heading}>{w.ja}</T>
                     </View>
                   ) : null}
+                  {shown && w.ctx ? <MetHere ctx={w.ctx} /> : null}
                 </View>
               )}
             </>
@@ -245,7 +255,29 @@ function Session({ mode, due, allWords, onClose, onAgain }: {
   );
 }
 
-function Done({ known, total, onClose, onAgain }: { known: number; total: number; onClose: () => void; onAgain?: () => void }) {
+/**
+ * 他當初在哪一句遇到這個字（Word.ctx）。答完才給：先給的話題目就被原句洩底了。
+ * 想不起來的往往不是意思，而是「在哪裡看過」，把那一句還給他，記憶才接得回去
+ */
+function MetHere({ ctx }: { ctx: { ja: string; zh?: string } }) {
+  const t = useTheme();
+  return (
+    <Pressable tapId="複習・播放原句" accessibilityRole="button" accessibilityLabel="播放你遇到這個字的那一句"
+      onPress={() => speakJa(ctx.ja)}
+      style={({ pressed }) => ({ alignSelf: 'stretch', marginTop: space.lg, backgroundColor: t.goldSoft, borderRadius: radius.lg, padding: space.md, opacity: pressed ? 0.7 : 1 })}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+        <Ionicons name="book-outline" size={13} color={t.warning} />
+        <T variant="caption" color={t.warning} style={{ fontWeight: '700' }}>{'你在這一句遇到它'}</T>
+      </View>
+      <T style={{ fontSize: 16, lineHeight: 26, fontFamily: fonts.serifRegular, marginTop: 4 }} color={t.heading}>{ctx.ja}</T>
+      {ctx.zh ? <T variant="small" color={t.sub} style={{ marginTop: 2 }}>{ctx.zh}</T> : null}
+    </Pressable>
+  );
+}
+
+function Done({ known, total, rest = 0, onClose, onAgain, onNext }: {
+  known: number; total: number; rest?: number; onClose: () => void; onAgain?: () => void; onNext?: () => void;
+}) {
   const t = useTheme();
   return (
     <Screen scroll={false} edges={['bottom']}>
@@ -258,8 +290,13 @@ function Done({ known, total, onClose, onAgain }: { known: number; total: number
         </T>
         {total ? <T color={t.sub} style={{ marginTop: space.sm }}>記得 {known} 個，共 {total} 個</T>
           : <T color={t.sub} style={{ marginTop: space.sm }}>收藏新單字後會自動排進複習</T>}
+        {total && rest ? (
+          <T variant="small" color={t.faint} style={{ marginTop: space.md, textAlign: 'center' }}>{`還有 ${rest} 個排著，明天再來也可以`}</T>
+        ) : null}
       </View>
-      {onAgain && total ? <Button label="換一種練法再來一次" variant="secondary" style={{ marginBottom: space.sm }} onPress={onAgain} /> : null}
+      {/* 還有下一批時，「再練一輪」取代「換練法」：堆著的人要的是往下做，不是同一批再來一次 */}
+      {onNext && total && rest ? <Button label="再練下一輪" variant="secondary" style={{ marginBottom: space.sm }} onPress={onNext} />
+        : onAgain && total ? <Button label="換一種練法再來一次" variant="secondary" style={{ marginBottom: space.sm }} onPress={onAgain} /> : null}
       <Button label="完成" onPress={onClose} />
     </Screen>
   );
