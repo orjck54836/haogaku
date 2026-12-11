@@ -28,6 +28,7 @@ import { isReadingLesson } from '../content/readings';
 import { track } from '../lib/analytics';
 import LessonFeedback from '../ui/LessonFeedback';
 import CultureTip from '../ui/CultureTip';
+import TopicWordMap from '../ui/TopicWordMap';
 import { canPractice, practicePhrases } from '../lib/practice';
 import { AskYuiChoice } from '../ui/AskYui';
 
@@ -337,6 +338,8 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
           {/* 課後回饋排在綁定和星星前面：它一鍵就答完，而且是唯一說得出「哪一堂、哪裡不好」的地方 */}
           {/* 小知識排在回饋前面：它是這一頁唯一的「內容」，其他都是按鈕和卡 */}
           <CultureTip topicId={ref.topic?.id} kind={lesson.genKind} source={lesson.title} />
+          {/* 圖鑑排在小知識後面：兩張都是內容。只推打得開的（理由見 TopicWordMap 檔頭） */}
+          <TopicWordMap topicId={ref.topic?.id} where="done" />
           <LessonFeedback lessonId={lesson.id} first={firstLesson.current} />
           {askBind ? <BindCard placement="done" /> : null}
           {!leveledUp && !askBind ? <FollowInvite placement="done" /> : null}

@@ -12,6 +12,7 @@ import { topicLessons, BASICS_ID, KEIGO_ID, unitsOf, collectionMeta, keigoTopics
 import { Lesson } from '../content/types';
 import { StackProps } from '../navigation';
 import { prefetchLesson } from '../lib/ai';
+import TopicWordMap from '../ui/TopicWordMap';
 
 export default function TopicScreen({ route, navigation }: StackProps<'Topic'>) {
   const t = useTheme();
@@ -138,6 +139,7 @@ export default function TopicScreen({ route, navigation }: StackProps<'Topic'>) 
       <View style={{ gap: space.sm }}>
         {lessons.map((l, i) => lessonCard(l, i))}
       </View>
+      <TopicWordMap topicId={topic.id} where="topic" />
 
       <Card onPress={() => navigation.navigate('Chat', { scenarioId: `t-${topic.id}` })} accessibilityLabel="到 AI 教練練習這個情境"
         raised style={{ marginTop: space.xl, flexDirection: 'row', alignItems: 'center', gap: space.md }}>

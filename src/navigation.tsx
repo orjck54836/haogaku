@@ -78,7 +78,8 @@ export type RootStack = {
   /** AI 教練（原本是底部分頁）。入口在首頁功能一覽的「話」 */
   AIHub: undefined;
   /** 單字圖鑑（會員專區）。入口在單字本分頁和圖鑑頁底部，見 content/wordMaps.ts */
-  WordMap: { mapId: string };
+  /** from：從哪裡點進來（漏斗 wordmap_open 帶著，看課程連過去的有沒有用） */
+  WordMap: { mapId: string; from?: string };
   /** 圖鑑的中翻日測驗，入口在圖鑑頁 */
   WordMapQuiz: { mapId: string };
   WordMapTalk: { mapId: string };

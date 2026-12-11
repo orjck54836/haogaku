@@ -1108,3 +1108,40 @@ export const PREVIEW_WORDS = 3;
 export function isNewMap(m: WordMap, now = Date.now()) {
   return now - new Date(`${m.added}T00:00:00+08:00`).getTime() < 3 * 86_400_000;
 }
+
+/**
+ * 主題 → 相關的單字圖鑑（key 是 `topic.id`，不是畫面上的編號）。
+ * 會員精選分頁 2026-12-09〜12 只被點 17 次（主題 105），但點進去的人會用：
+ * 缺的是從大家本來就在的地方（課程，88% 的人在用）連過去。
+ *
+ * 同 id 的不用列（konbini、izakaya…），`mapsForTopic` 自己會配。
+ * 一個主題可以配好幾張：畫面挑「這個人打得開的」那張優先，所以免費的那四張要盡量排得進來。
+ */
+const TOPIC_MAPS: Record<string, string[]> = {
+  restaurant: ['dining'], ramen: ['dining', 'texture'], cafe: ['texture', 'dining'],
+  supermarket: ['produce', 'shopping'], cooking: ['seasoning', 'kitchen'],
+  subway: ['station'], shinkansen: ['station', 'travel'], bus: ['station'], taxi: ['directions'],
+  hotel: ['travel'], sightseeing: ['travel'],
+  renting: ['room'], utilities: ['room', 'appliances'], garbage: ['chores'], neighbors: ['chores'],
+  drugstore: ['skin', 'cosmetics'], electronics: ['appliances'], taxfree: ['shopping'], returns: ['shopping'],
+  secondhand: ['clothes', 'colors'], clothes: ['colors'],
+  bank: ['money'], mobile: ['smartphone'],
+  clinic: ['unwell'], pharmacy: ['unwell', 'skin'], emergency: ['unwell'], body: ['unwell', 'senses'], gym: ['fitness'],
+  'baito-interview': ['skills', 'personality'], 'job-interview': ['skills', 'personality'],
+  baito: ['office'], horenso: ['office'], 'business-phone': ['office'], 'business-email': ['office'], meeting: ['office'],
+  nomikai: ['izakaya'],
+  'self-intro': ['personality', 'skills'], friends: ['personality'], dating: ['love', 'looks'],
+  'line-chat': ['smartphone'], invitations: ['time'], compliments: ['looks', 'impressions'],
+  anime: ['movies'], karaoke: ['music'], concert: ['music'],
+  matsuri: ['seasons'], hanami: ['seasons'], summer: ['seasons', 'weather'], newyear: ['seasons'], holidays: ['seasons', 'travel'],
+  happy: ['feelings'], complain: ['feelings', 'impressions'], comfort: ['feelings'],
+  reactions: ['impressions', 'feelings'], opinions: ['impressions'],
+  onomatopoeia: ['texture', 'senses'],
+  earthquake: ['bousai'], typhoon: ['bousai', 'weather'], evacuation: ['bousai'], 'bousai-prep': ['bousai'],
+};
+
+export function mapsForTopic(topicId?: string): WordMap[] {
+  if (!topicId) return [];
+  const ids = [...new Set([topicId, ...(TOPIC_MAPS[topicId] ?? [])])];
+  return ids.map(wordMapById).filter((m): m is WordMap => !!m);
+}

@@ -63,7 +63,7 @@ export default function WordMapScreen({ route, navigation }: StackProps<'WordMap
   useEffect(() => {
     navigation.setOptions({ title: map.title });
     // 鎖住的被點開幾次＝有多少人對會員內容有興趣，是這個專區有沒有用的第一個數字
-    track('wordmap_open', { id: map.id, locked });
+    track('wordmap_open', { id: map.id, locked, from: route.params.from ?? '' });
   }, [map.id]);
 
   const ring = W ? layoutRing(W) : null;
