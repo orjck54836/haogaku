@@ -53,6 +53,7 @@ import YuiQuizScreen from './screens/YuiQuizScreen';
 import PlacementScreen from './screens/PlacementScreen';
 import BattleScreen from './screens/BattleScreen';
 import type { JlptLevel, JlptSection } from './content/jlpt';
+import type { Practice } from './lib/practice';
 
 export type RootStack = {
   Tabs: undefined;
@@ -61,7 +62,8 @@ export type RootStack = {
   LessonContent: { lessonId: string };
   EditProfile: undefined;
   /** opener：從ゆい的訊息點進來時，她傳的那句（見 lib/inbox.ts） */
-  Chat: { scenarioId: string; lessonId?: string; opener?: { ja: string; zh: string } };
+  /** practice：上完主題課跟ゆい演一次（見 lib/practice.ts），帶著那堂課的句子進來 */
+  Chat: { scenarioId: string; lessonId?: string; opener?: { ja: string; zh: string }; practice?: Practice };
   /** savedAt 有值代表是從歷史點進來看的，不是剛練完——畫面和返回行為都不同 */
   Report: { report: ReportBody; scenarioId: string; lessonId?: string; savedAt?: number };
   Reports: undefined;

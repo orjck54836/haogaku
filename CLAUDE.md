@@ -543,6 +543,19 @@ delete-account），**不要為了省事改回首頁**，指向首頁會被退�
   角色名有「ゆい」才用她的臉，其他情境照 `voice` 用店員／男性的臉——不然像ゆい去當警察。
   對嘴吃 `speech.ts` 的 `onSpeakingChange`；**模擬器上 expo-audio 的 `didJustFinish` 實測沒來**，所以另有播到尾巴的判斷和依長度的保險絲，拿掉的話嘴巴會停不下來。
 
+## 課後跟ゆい演一次
+
+`lib/practice.ts` ＋ `ui/PracticeCard.tsx`（課程完成頁最上面那張）＋ `ChatScreen` 的 `practice` 參數。
+上完主題課，ゆい扮演那個情境的對方（便利商店就當店員），讓他用剛學的句子說一次。
+原因：後台 2026-12-11 開 App 的人 88% 上課、69% 用 AI 會話，但兩者沒接上，D7 13%、D30 0%。
+
+- 用主題自己的情境（`t-{topic}`：任務、分析都對得上），只把臉和聲音換成ゆい。不傳 `lessonId`，那堂已經完成了。
+- 句子**選擇題正解優先**：講解卡兩邊的台詞都有，排前面會叫他念店員的話。
+- 會話頁多一條「剛學的」句子（鍵盤打開時收起）；`learner.lesson` 送後端，要角色製造用得上的時機、coach 的提示從裡面挑。
+  舊後端不認這格會忽略，所以手機可以先推。
+- 卡片按鈕用墨色：底部「下一堂」是酒紅，主路線不能被搶。
+- 漏斗：`practice_shown` → `practice_open` → `chat_open {practice}` → `chat_first_send {practice}`；條子點擊 `practice_phrase_use`。
+
 ## ゆい主動傳訊息
 
 `src/lib/inbox.ts` ＋ `src/ui/YuiMessage.tsx`。AI 會話用的人少，主因是要自己決定「去聊」和「聊什麼」；

@@ -49,6 +49,12 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
   const d = useData();
   const scenario = scenarioById(route.params.scenarioId)!;
   const level = d.profile.startLevel;
+  /**
+   * 課後跟ゆい演一次（見 lib/practice.ts）：ゆい扮演這個情境的對方，帶著剛上完那堂的句子。
+   * 用這個主題自己的情境（任務、角色、分析都對得上），只把臉和聲音換成ゆい——
+   * 邀請是她發的，進來卻換成陌生店員的臉，就不是「跟ゆい練」了。
+   */
+  const practice = route.params.practice;
 
   /**
    * 送給 AI 的「我是誰」。每次呼叫都要帶——後端是無狀態的，不帶就等於每場都重新認識。
@@ -74,6 +80,8 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
     intro: d.profile.intro || undefined,
     goal: goalLabel[d.profile.goal],
     ...memory,
+    // 舊版後端不認得這一格，會直接忽略：句子條和提示照樣在畫面上，只是角色不會刻意製造用上的時機
+    ...(practice ? { lesson: { title: practice.title, phrases: practice.phrases } } : {}),
   }), []);
   /**
    * 寫死的開場白（`scenario.opening`）**只給第一次**。
@@ -88,7 +96,8 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
    * 也順便省掉一次 AI 開場的呼叫。
    */
   const opener = route.params.opener;
-  const opening = opener?.ja ?? (memory.times ? undefined : scenario.opening);
+  // 課後練習一律從這個情境的開場白開始：要演的就是剛學的那一幕，接上次聊的反而離題
+  const opening = opener?.ja ?? (memory.times && !practice ? undefined : scenario.opening);
   const openingZh = opener ? opener.zh : scenario.openingZh ?? '';
 
   const [bubbles, setBubbles] = useState<Bubble[]>(opening ? [{ id: 'open', from: 'ai', ja: opening, zh: openingZh }] : []);
@@ -118,7 +127,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
   const [listening, setListening] = useState(false);
   const stopRef = useRef<(() => void) | null>(null);
   const [loadingVoice, setLoadingVoice] = useState<string | null>(null);
-  const voice = scenario.voice ?? 'female';
+  const voice = practice ? 'female' : scenario.voice ?? 'female';
   const [speaking, setSpeaking] = useState(false);
   useEffect(() => onSpeakingChange(setSpeaking), []);
   /** 稱讚／第一句說出口時加一，讓頭像跳一下（見 ui/ChatAvatar 的 cheer） */
@@ -195,7 +204,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
 
   useEffect(() => {
     // 補上會話漏斗的入口：以前只有 chat_finish，分不出是沒人進來還是進來就走
-    track('chat_open', { scenario: scenario.id, inbox: !!opener });
+    track('chat_open', { scenario: scenario.id, inbox: !!opener, practice: !!practice });
     // 打開了就算讀過。放在這裡不放在點擊處：通知點進來的那條路不經過首頁
     if (opener) d.clearInbox();
     // 有預設開場白時第一次打後端是使用者的第一句，趁他在聽、在想的時候先預熱，冷啟動就不會算在他頭上。
@@ -305,7 +314,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
     setInput(''); setHints([]); setFrame(null); setFrameOpen(false); setNudge(false); setBusy(true);
     // 上一句的第二段可能還沒回來：作廢它，不然它會在等回覆的時候把舊提示放回畫面
     turnSeq.current++; setCoaching(false);
-    if (userTurns === 0) track('chat_first_send', { scenario: scenario.id, inbox: !!opener });
+    if (userTurns === 0) track('chat_first_send', { scenario: scenario.id, inbox: !!opener, practice: !!practice });
     if (userTurns === 0 && hasKana(msg)) setCheer(n => n + 1);
     try {
       const r = await aiChatReply(scenario, level, nextHistory, learner);
@@ -341,7 +350,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
       d.recordChat();
       d.saveReport(scenario.id, report, route.params.lessonId);
       queueFollowUp(userTurns);
-      track('chat_finish', { scenario: scenario.id, turns: userTurns, overall: report.overall, mission: report.missionComplete });
+      track('chat_finish', { scenario: scenario.id, turns: userTurns, overall: report.overall, mission: report.missionComplete, practice: !!practice });
       d.addXp(CHAT_XP);
       if (route.params.lessonId) d.completeLesson(route.params.lessonId);
       navigation.replace('Report', { report, scenarioId: scenario.id, lessonId: route.params.lessonId });
@@ -362,7 +371,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
         const tail = [...history].reverse().find(m => m.role === 'user')?.content ?? '';
         d.saveChatNote(scenario.id, userTurns, tail);
         queueFollowUp(userTurns);
-        track('chat_finish', { scenario: scenario.id, turns: userTurns, report: false });
+        track('chat_finish', { scenario: scenario.id, turns: userTurns, report: false, practice: !!practice });
         stopSpeech();
         stopRef.current?.();
         Alert.alert('這場會話已經記下來了', `XP 和完成紀錄照算，只是這次沒有分析。\n\n${e.message}`,
@@ -512,7 +521,8 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
    */
   const memoryLines = useMemo(() => {
     const lines: string[] = [];
-    if (memory.times) lines.push(`這個情境練過 ${memory.times} 次，開場會接上次聊的`);
+    if (practice) lines.push(`會找機會讓你用上剛學的「${practice.title}」`);
+    if (memory.times && !practice) lines.push(`這個情境練過 ${memory.times} 次，開場會接上次聊的`);
     if (memory.weak?.length) lines.push(`會特別盯你常錯的：${memory.weak.slice(0, 2).join('、')}`);
     if (memory.words?.length) lines.push(`會用上你單字本裡的：${memory.words.map(w => w.ja).join('、')}`);
     return lines;
@@ -555,7 +565,8 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['bottom']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? 96 : 0}>
-        <ChatStage who={avatarFor(scenario.role, scenario.voice)} role={scenario.role} mood={mood} cheer={cheer}
+        <ChatStage who={practice ? 'yui' : avatarFor(scenario.role, scenario.voice)}
+          role={practice && !scenario.role.includes('ゆい') ? `ゆい（演${scenario.role}）` : scenario.role} mood={mood} cheer={cheer}
           compact={keyboard} status={status} />
         <FlatList ref={list} data={bubbles} keyExtractor={b => b.id} renderItem={renderItem}
           style={{ flex: 1 }}
@@ -619,6 +630,24 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
               </View>
             ) : null}
           </View>
+        ) : null}
+
+        {/* 剛學的句子條：AI 的提示是對著「這一句」產的，不一定用得上課裡的說法；
+            這條一直留著，他想用剛學的那句時不必回頭翻課。鍵盤打開時收起來，畫面不夠高 */}
+        {practice && !keyboard ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+            style={{ flexGrow: 0, flexShrink: 0 }}
+            contentContainerStyle={{ paddingHorizontal: space.lg, gap: space.sm, paddingBottom: space.sm, alignItems: 'center' }}>
+            <Pill icon="school-outline" label="剛學的" color={t.primary} bg={t.primarySoft} />
+            {practice.phrases.map(p => (
+              <Pressable tapId="剛學的句子" key={p.ja} accessibilityRole="button"
+                onPress={() => { setInput(p.ja); track('practice_phrase_use', { scenario: scenario.id }); }}
+                style={{ backgroundColor: t.surface, borderWidth: 1, borderColor: t.primary, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 8, maxWidth: 260 }}>
+                <T variant="small" style={{ fontWeight: '600', lineHeight: 20 }} numberOfLines={1}>{p.ja}</T>
+                <T variant="caption" color={t.faint} style={{ lineHeight: 17, marginTop: 2 }} numberOfLines={1}>{p.zh}</T>
+              </Pressable>
+            ))}
+          </ScrollView>
         ) : null}
 
         {hints.length ? (

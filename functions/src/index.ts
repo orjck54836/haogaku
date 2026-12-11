@@ -227,6 +227,8 @@ type LearnerIn = {
   recent?: string[]; weak?: string[];
   words?: { ja: string; zh: string }[];
   progress?: string; lastTurn?: string;
+  /** 課後練習：剛上完那堂課的說法（手機端 lib/practice.ts 挑的，最多 6 句） */
+  lesson?: { title: string; phrases: { ja: string; zh: string }[] };
 };
 
 const soft = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : '');
@@ -246,6 +248,14 @@ function parseLearner(v: any): LearnerIn {
       .filter((w: { ja: string }) => !!w.ja),
     progress: soft(v?.progress, 80),
     lastTurn: soft(v?.lastTurn, 160),
+    ...(Array.isArray(v?.lesson?.phrases) ? {
+      lesson: {
+        title: soft(v.lesson.title, 40),
+        phrases: v.lesson.phrases.slice(0, 6)
+          .map((p: any) => ({ ja: soft(p?.ja, 30), zh: soft(p?.zh, 30) }))
+          .filter((p: { ja: string }) => !!p.ja),
+      },
+    } : {}),
   };
 }
 
@@ -260,6 +270,8 @@ function learnerBlock(l: LearnerIn): string {
   if (l.lastTurn) lines.push(l.lastTurn);
   if (l.weak?.length) lines.push(`反覆出現的問題：${l.weak.join('、')}`);
   if (l.words?.length) lines.push(`他單字本裡還不熟的詞：${l.words.map(w => (w.zh ? `${w.ja}（${w.zh}）` : w.ja)).join('、')}`);
+  const practice = l.lesson?.phrases.length ? l.lesson : undefined;
+  if (practice) lines.push(`他剛上完「${practice.title}」這堂課，學了這些說法：${practice.phrases.map(p => `${p.ja}（${p.zh}）`).join('、')}`);
   if (!lines.length) return '';
 
   /**
@@ -277,7 +289,8 @@ ${lines.join('\n')}
 2. 可以在**開場那一句**提一次上次的事（「前回の〜はどうだった？」這種熟人的口吻），之後就別再提。不要用「我記得你上次…」「根據你的紀錄」這種系統在念資料的講法。
 3. 「反覆出現的問題」是 correction 要**優先盯**的地方：他最後那句又出現其中一項時一定要糾正，並在 explanation 用一句話點出這是他常錯的地方，讓他知道你在看。對話本身不要拿這個說教。
 4. 「單字本裡還不熟的詞」：情境用得上的話，在你的回覆或 hints 裡自然地用進去 1〜2 個，讓他在真的對話裡再遇到一次。用不上就不要硬塞——不要變成考他單字，也不要為了用這些詞扯開話題。
-5. 「學習進度」只拿來決定講話的深度和速度，不要在對話裡報數字。`;
+5. 「學習進度」只拿來決定講話的深度和速度，不要在對話裡報數字。${practice ? `
+6. 這場是**課後練習**：他剛學完上面那些說法，這場就是要讓他在真的對話裡說出口。你的每一句都要製造一個用得上其中一句的時機（照這個情境自然會發生的順序推進，例如店員接著問袋子、問付款方式），讓他有機會回出剛學的說法。不要要求他「請說〇〇」，也不要考他——是演一次，不是測驗。他用上了就照情境自然接下去，不必特別稱讚（稱讚由教練負責）。` : ''}`;
 }
 
 function parseMessages(v: unknown, allowEmpty = false): Msg[] {
@@ -639,6 +652,8 @@ async function coachTurn(uid: string, data: any) {
   const memo = [
     l.weak?.length ? `他反覆出現的問題（correction 要優先盯，又犯了就在 explanation 點出這是他常錯的）：${l.weak.join('、')}` : '',
     l.words?.length ? `他單字本裡還不熟的詞（情境用得上就放進 hints，用不上別硬塞）：${l.words.map(w => w.ja).join('、')}` : '',
+    // 課後練習：提示優先用他剛學的原句，讓他在對話裡把課上的那句說一次
+    l.lesson?.phrases.length ? `他剛上完一堂課，學了這些說法（hints 裡至少一句要從這裡挑能回應角色最後那句的；都對不上就照常產）：${l.lesson.phrases.map(p => p.ja).join('、')}` : '',
   ].filter(Boolean).join('\n');
 
   const system = `你是「皓學日語」app 的日語會話教練。台灣的學習者正在和一個角色用日語對話，你在旁邊看，負責鼓勵和提示他——你不是那個角色，也不參與對話。

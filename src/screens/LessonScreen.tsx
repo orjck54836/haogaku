@@ -26,6 +26,9 @@ import { useAuth } from '../state/auth';
 import { isReadingLesson } from '../content/readings';
 import { track } from '../lib/analytics';
 import LessonFeedback from '../ui/LessonFeedback';
+import CultureTip from '../ui/CultureTip';
+import PracticeCard from '../ui/PracticeCard';
+import { canPractice, practicePhrases } from '../lib/practice';
 
 /** 外層：AI 主題課先載入內容 */
 export default function LessonScreen(props: StackProps<'Lesson'>) {
@@ -312,6 +315,17 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
           {/* 綁定和 IG 互斥、綁定優先；升段那次 IG 讓位給慶祝。
               星星不讓位：還沒去商店評過的人每一堂都要看得到（理由見 StarReview 檔頭） */}
           {/* 課後回饋排在綁定和星星前面：它一鍵就答完，而且是唯一說得出「哪一堂、哪裡不好」的地方 */}
+          {/* 小知識排在回饋前面：它是這一頁唯一的「內容」，其他都是按鈕和卡 */}
+          {/* 跟ゆい演一次排在所有卡片最前面：這一頁唯一「接著做」的東西（見 lib/practice.ts）。
+              不傳 lessonId 給會話：這堂已經完成了，傳了會把會話當成另一堂再記一次完成 */}
+          {ref.topic && canPractice(lesson, ref.topic.id) ? (
+            <PracticeCard lessonId={lesson.id} role={ref.topic.role} phrases={practicePhrases(lesson)}
+              onStart={() => navigation.navigate('Chat', {
+                scenarioId: `t-${ref.topic!.id}`,
+                practice: { lessonId: lesson.id, title: `${ref.topic!.title}・${lesson.title}`, phrases: practicePhrases(lesson) },
+              })} />
+          ) : null}
+          <CultureTip topicId={ref.topic?.id} kind={lesson.genKind} source={lesson.title} />
           <LessonFeedback lessonId={lesson.id} first={firstLesson.current} />
           {askBind ? <BindCard placement="done" /> : null}
           {!leveledUp && !askBind ? <FollowInvite placement="done" /> : null}

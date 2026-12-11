@@ -80,6 +80,8 @@ export type Learner = {
   progress?: string;
   /** 上一場沒做分析就離開的對話聊到哪 */
   lastTurn?: string;
+  /** 課後跟ゆい演一次：剛上完那堂的句子，後端會要角色製造讓他用上的時機（見 lib/practice.ts） */
+  lesson?: { title: string; phrases: { ja: string; zh: string }[] };
 };
 
 /**
@@ -109,7 +111,8 @@ export type ChatCoach = Pick<ChatReply, 'praise' | 'correction' | 'hints' | 'fra
 export const aiCoach = (scenario: Scenario, level: LevelId, messages: ChatMsg[], learner?: Learner) =>
   call<ChatCoach>('aiChat', {
     mode: 'coach', scenario: pick(scenario), level, messages: messages.slice(-6),
-    learner: learner ? { weak: learner.weak, words: learner.words } : undefined,
+    // lesson 也帶：提示要能從剛學的說法裡挑，不然課後練習的提示和課沒關係
+    learner: learner ? { weak: learner.weak, words: learner.words, lesson: learner.lesson } : undefined,
   });
 
 /** 打開會話頁時先叫醒後端（不扣額度、不呼叫 AI）。失敗不要緊：第一句照樣送得出去，只是多等冷啟動 */
