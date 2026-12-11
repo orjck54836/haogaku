@@ -57,6 +57,7 @@ import BattleScreen from './screens/BattleScreen';
 import type { JlptLevel, JlptSection } from './content/jlpt';
 import type { Practice } from './lib/practice';
 import { setEarlyApply } from './lib/otaUpdate';
+import { useDailyOmikuji } from './lib/dailyOmikuji';
 
 export type RootStack = {
   Tabs: undefined;
@@ -182,7 +183,7 @@ export default function AppNavigator() {
   const navTheme = useNavTheme();
   const t = useTheme();
   const { user, ready } = useAuth();
-  const { loaded, loadFailed, retryLoad, profile } = useData();
+  const { loaded, loadFailed, retryLoad, profile, checkedInToday } = useData();
 
   /**
    * screen_view 集中在這裡送，不要散到每個畫面的 useEffect——
@@ -234,6 +235,8 @@ export default function AppNavigator() {
   // 還沒進主畫面（登入頁、新手設定）時，新版 JS 下載好就立刻換上：第一堂課才會是最新的（見 lib/otaUpdate）
   const beforeMain = !user || (loaded && !profile.onboarded);
   useEffect(() => { setEarlyApply(beforeMain); }, [beforeMain]);
+  // 每天第一次回到首頁自動打開御神籤（見 lib/dailyOmikuji）。要在下面那幾個提早 return 的上面
+  useDailyOmikuji(screen, checkedInToday, () => navRef.current?.navigate('Omikuji'));
 
   if (!ready) return <Loading />;
   if (!user) return <LoginScreen />;
