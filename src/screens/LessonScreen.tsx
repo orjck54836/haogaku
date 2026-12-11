@@ -18,6 +18,7 @@ import StarReview from '../ui/StarReview';
 import LessonPath from '../ui/LessonPath';
 import { askReminderAfterLesson, setNextLessonReminder } from '../lib/reminders';
 import { RankSeal } from '../ui/RankSeal';
+import { RichNote, NoteTable } from '../ui/LearnNote';
 import { RankRow } from '../ui/RankCard';
 import FollowInvite from '../ui/FollowInvite';
 import BindCard from '../ui/BindCard';
@@ -464,7 +465,8 @@ function LearnCard({ s, source }: { s: LearnStep; source: string }) {
       </Pressable>
       {s.reading ? <T style={{ fontSize: big ? 22 : 15, marginTop: space.xs }} color={t.sub}>{s.reading}</T> : null}
       <T variant="heading" style={{ marginTop: space.lg }}>{s.zh}</T>
-      {s.note ? <T variant="small" color={t.sub} style={{ marginTop: space.sm, textAlign: 'center' }}>{s.note}</T> : null}
+      {s.table ? <View style={{ alignSelf: 'stretch', marginTop: space.md }}><NoteTable rows={s.table} /></View> : null}
+      {s.note ? <View style={{ marginTop: space.sm }}><RichNote text={s.note} center /></View> : null}
       <View style={{ flexDirection: 'row', gap: space.xl, marginTop: space.xl }}>
         <Pressable accessibilityRole="button" onPress={() => speakJa(s.ja)} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }} hitSlop={8}>
           <Ionicons name="volume-high-outline" size={18} color={t.primary} />

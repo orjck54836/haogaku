@@ -17,6 +17,8 @@ export type LearnStep = {
   reading?: string;
   zh: string;
   note?: string;
+  /** 變化表：[規則, 例子]。手寫的文法課用（見 ui/LearnNote） */
+  table?: [string, string][];
 };
 
 /** 選擇題 */

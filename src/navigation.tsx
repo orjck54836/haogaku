@@ -56,6 +56,7 @@ import PlacementScreen from './screens/PlacementScreen';
 import BattleScreen from './screens/BattleScreen';
 import type { JlptLevel, JlptSection } from './content/jlpt';
 import type { Practice } from './lib/practice';
+import { setEarlyApply } from './lib/otaUpdate';
 
 export type RootStack = {
   Tabs: undefined;
@@ -230,6 +231,9 @@ export default function AppNavigator() {
     });
   };
   useEffect(() => () => { offYui.current?.(); offLesson.current?.(); }, []);
+  // 還沒進主畫面（登入頁、新手設定）時，新版 JS 下載好就立刻換上：第一堂課才會是最新的（見 lib/otaUpdate）
+  const beforeMain = !user || (loaded && !profile.onboarded);
+  useEffect(() => { setEarlyApply(beforeMain); }, [beforeMain]);
 
   if (!ready) return <Loading />;
   if (!user) return <LoginScreen />;

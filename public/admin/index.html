@@ -571,6 +571,7 @@
           </div>
           <details class="help"><summary>怎麼讀這張表</summary><p>由答對率低排到高：最上面的是最難的課。答對率每題只看<strong>第一次作答</strong>（可以一直按到對，看最後結果每個人都是滿分）。
             低於 60% 標紅、高於 95% 標灰——後者可能太簡單。時間只算 App 在前景的時間。
+            讀物（「讀物・」開頭）一行一步，要把「只看第一堂課」取消勾選才看得到。
             「只看第一堂課」勾著時只算新人的第一堂。從 2026-12-07 那版開始記錄，舊版 App 不會送。</p></details>
         </div>
       </div>
@@ -1203,6 +1204,8 @@ function lsContent(lid) {
 function lsLabel(id) {
   const [base, tag] = id.split('#');
   const name = LC?.[base]?.title ?? base;
+  // 讀物只有一份內容，# 後面是「行數＋1」，不是程度
+  if (base.startsWith('read-')) return name;
   if (!tag) return `${name}（舊資料・兩階混算）`;
   return `${name}・${tag === 'L2' ? '初級' : tag === 'L3' ? '進階' : `${tag} 步`}`;
 }
@@ -1262,7 +1265,10 @@ function renderLessons() {
       const n = l.steps[i] ?? 0, prev = i ? (l.steps[i - 1] ?? 0) : n;
       const drop = i && prev > n ? ` <span class="err">−${num(prev - n)}</span>` : '';
       const qt = lsContent(l.id)?.qs?.[i];
-      const label = i === l.total ? '上完' : `第 ${i + 1} 步・${l.kind[i] === 'choice' ? '題目' : l.kind[i] === 'learn' ? '講解' : '?'}`;
+      // 讀物（ReadingScreen 送的）：前 n 步是第幾行進到畫面，n 是捲到文末，total 是按了讀完
+      const label = l.id.startsWith('read-')
+        ? (i === l.total ? '按了讀完' : i === l.total - 1 ? '捲到文末' : `第 ${i + 1} 行`)
+        : i === l.total ? '上完' : `第 ${i + 1} 步・${l.kind[i] === 'choice' ? '題目' : l.kind[i] === 'learn' ? '講解' : '?'}`;
       const labelHtml = qt ? `<span title="${esc(qt.q)}">${label}</span>` : label;
       const w = l.wrong[i] ? ` <span class="faint">答錯 ${num(l.wrong[i])}</span>` : '';
       return `<div class="bar ls"><span>${labelHtml}</span>

@@ -31,6 +31,16 @@ function loadUpdates() {
 }
 
 let ready = false;      // 已經下載好、等待套用
+/**
+ * 還在登入頁或新手設定：下載好就立刻套用，不等「離開 30 分鐘」。
+ *
+ * 新裝 App 的人第一次打開跑的是 **binary 裡打包的那份 JS**，OTA 要下一次才換上——
+ * 而第一堂課正好就在這一次。後台 12/11 的課程漏斗：同一堂第一課，新版初級完成 94%，
+ * 跑舊 JS 的那批只有 14%。第一印象一直用的是上架那天的版本，之後怎麼修都送不到新人。
+ * 這兩頁沒有什麼可以丟的（最多是暱稱要重打），重新載入的代價最小。
+ * 只在這段 JS 已經在 binary 裡之後才有效：下一次 build 起生效。
+ */
+let early = false;
 let checking = false;
 let lastCheck = 0;
 
@@ -45,7 +55,7 @@ async function check() {
     const r = await U.checkForUpdateAsync();
     if (r?.isAvailable) {
       const f = await U.fetchUpdateAsync();
-      if (f?.isNew) ready = true;
+      if (f?.isNew) { ready = true; if (early) void apply(); }
     }
   } catch { /* 沒網路或伺服器沒回應：下次回前景再試，不吵使用者 */ }
   finally { checking = false; }
@@ -60,6 +70,12 @@ async function apply() {
     await flushAnalytics();
     await U.reloadAsync();
   } catch { /* 重新載入失敗就留到下次冷啟動，那時一樣會套用 */ }
+}
+
+/** navigation 在登入頁／新手設定時打開、進到主畫面後關掉 */
+export function setEarlyApply(on: boolean) {
+  early = on;
+  if (on && ready) void apply();
 }
 
 /** 在 App 最外層呼叫一次，回傳取消訂閱的函式 */

@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { trackTap } from '../lib/analytics';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { track, trackTap } from '../lib/analytics';
 import { View, Image, ScrollView, Text } from 'react-native';
 import { Pressable } from '../ui/Tap';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -103,7 +103,34 @@ export default function ReadingScreen({ route, navigation }: StackProps<'Reading
     setPicked(p => (p && p.i === i && p.word.w === word.w ? null : { i, word }));
   }
 
+  /**
+   * 讀到第幾行就走了。後台 12/11：讀物打開 106 次、讀完累計 23 篇，不知道是讀一半走掉，
+   * 還是讀完了沒按「讀完了」。借課程漏斗的 lesson_step 送（lesson＝read-xxx），後台「課程漏斗」直接畫得出來：
+   * 第 0〜n−1 步是第幾行進到畫面、第 n 步是捲到文末（看得到讀完鈕）、第 n+1 步（total）是按了讀完。
+   * 「進到畫面」用行頂端進入畫面下方 85% 處算——看得到第一個字才算讀到。每一步每次打開只送一次
+   */
+  const total = r.lines.length + 1;
+  const sent = useRef(new Set<number>());
+  const reach = (i: number) => {
+    if (sent.current.has(i)) return;
+    sent.current.add(i);
+    track('lesson_step', { lesson: lessonId, step: i, total, first: false, kind: 'read' });
+  };
+  useEffect(() => { reach(0); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  /** 各行在捲動內容裡的位置：外層內距區塊的 y ＋ 行列表的 y ＋ 行自己的 y */
+  const padY = useRef(0), boxY = useRef(0), lineY = useRef<number[]>([]), endY = useRef(0);
+  const viewH = useRef(0);
+  function onScroll(y: number) {
+    const bottom = y + viewH.current * 0.85;
+    let last = -1;
+    lineY.current.forEach((ly, i) => { if (padY.current + boxY.current + ly < bottom) last = Math.max(last, i); });
+    for (let i = 1; i <= last; i++) reach(i);
+    if (endY.current && padY.current + endY.current < y + viewH.current) reach(r.lines.length);
+  }
+
   function finish() {
+    reach(r.lines.length);
+    reach(total);
     if (!already) { d.addXp(xp); earned.current = xp; }
     d.completeLesson(lessonId);
     setJustDone(true);
@@ -124,7 +151,9 @@ export default function ReadingScreen({ route, navigation }: StackProps<'Reading
           <T variant="heading" color="#FFFFFF" numberOfLines={1} style={{ flex: 1 }}>{r.titleZh}</T>
         </View>
       </View>
-      <ScrollView contentContainerStyle={{ paddingBottom: space.section }} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={{ paddingBottom: space.section }} showsVerticalScrollIndicator={false}
+        scrollEventThrottle={250} onScroll={e => onScroll(e.nativeEvent.contentOffset.y)}
+        onLayout={e => { viewH.current = e.nativeEvent.layout.height; onScroll(0); }}>
         {/* 標題橫幅：日文明體大標壓在照片上 */}
         <View style={{ width: '100%', aspectRatio: 16 / 10, justifyContent: 'flex-end', backgroundColor: t.shell,
           marginTop: insets.top + 50 }}>
@@ -147,7 +176,7 @@ export default function ReadingScreen({ route, navigation }: StackProps<'Reading
           </View>
         </View>
 
-        <View style={{ padding: space.xl }}>
+        <View style={{ padding: space.xl }} onLayout={e => { padY.current = e.nativeEvent.layout.y; }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
             <T variant="small" color={t.sub} style={{ flex: 1 }}>{r.hook}</T>
             <Pressable accessibilityRole="switch" accessibilityState={{ checked: showAll }} hitSlop={8}
@@ -174,11 +203,12 @@ export default function ReadingScreen({ route, navigation }: StackProps<'Reading
             </View>
           ) : null}
 
-          <View style={{ marginTop: space.xl, gap: space.lg }}>
+          <View style={{ marginTop: space.xl, gap: space.lg }} onLayout={e => { boxY.current = e.nativeEvent.layout.y; }}>
             {r.lines.map((l, i) => {
               const shown = showAll || open[i];
               return (
                 <Pressable tapId="播放這一行" key={i} accessibilityRole="button" accessibilityLabel={`播放：${l.ja}`}
+                  onLayout={e => { lineY.current[i] = e.nativeEvent.layout.y; }}
                   onPress={() => say(i, speechTextFor(r.id, i, l.ja))}
                   style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
                   <View style={{ flexDirection: 'row', gap: space.sm }}>
@@ -257,8 +287,10 @@ export default function ReadingScreen({ route, navigation }: StackProps<'Reading
               <Button label="回讀物列表" variant="ghost" onPress={() => navigation.goBack()} />
             </View>
           ) : (
-            <Button label={already ? '再讀一次就好' : `讀完了（+${xp} XP）`} icon="checkmark"
-              style={{ marginTop: space.xl }} onPress={finish} />
+            <View onLayout={e => { endY.current = e.nativeEvent.layout.y + e.nativeEvent.layout.height; }}>
+              <Button label={already ? '再讀一次就好' : `讀完了（+${xp} XP）`} icon="checkmark"
+                style={{ marginTop: space.xl }} onPress={finish} />
+            </View>
           )}
         </View>
       </ScrollView>

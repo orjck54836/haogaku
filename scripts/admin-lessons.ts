@@ -20,6 +20,7 @@ import { allLessons } from '../src/content/curriculum';
 import { stripFurigana } from '../src/lib/furigana';
 import type { Step, LevelId } from '../src/content/types';
 import bundledJson from '../src/content/generated/lessons.json';
+import { readings, readingLessonId } from '../src/content/readings';
 
 const bundled = bundledJson as unknown as Record<string, Step[]>;
 const fallback: Record<LevelId, LevelId[]> = { L2: ['L2', 'L3'], L3: ['L3', 'L2'] };
@@ -51,6 +52,9 @@ for (const r of allLessons) {
   if (l3) e.L3 = questions(l3);
   out[l.id] = e;
 }
+
+// 讀物也借課程漏斗記「讀到第幾行」（ReadingScreen），只需要標題
+for (const r of readings) out[readingLessonId(r.id)] = { title: `讀物・${r.titleZh}` };
 
 const file = path.join(__dirname, '../public/admin/lessons.json');
 fs.writeFileSync(file, JSON.stringify(out));

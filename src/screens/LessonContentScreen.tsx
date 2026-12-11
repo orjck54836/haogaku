@@ -14,6 +14,7 @@ import { useLesson } from '../lib/useLesson';
 import { speakJa } from '../lib/speech';
 import { ChoiceStep, LearnStep } from '../content/types';
 import { StackProps } from '../navigation';
+import { RichNote, NoteTable } from '../ui/LearnNote';
 
 /** 單元內容總覽：一次看到這堂課所有的單字、句子和練習題 */
 export default function LessonContentScreen({ route, navigation }: StackProps<'LessonContent'>) {
@@ -102,7 +103,8 @@ export default function LessonContentScreen({ route, navigation }: StackProps<'L
                       <Text style={{ fontFamily: fonts.serifMedium, fontSize: kana && s.ja.length <= 2 ? 30 : 18, lineHeight: kana && s.ja.length <= 2 ? 40 : 27, color: t.heading }}>{s.ja}</Text>
                       {s.reading ? <T variant="caption" color={t.sub} style={{ marginTop: 2 }}>{s.reading}</T> : null}
                       <T style={{ fontWeight: '700', marginTop: 4 }}>{s.zh}</T>
-                      {s.note ? <T variant="small" color={t.sub} style={{ marginTop: 4, lineHeight: 20 }}>{s.note}</T> : null}
+                      {s.table ? <View style={{ marginTop: space.sm }}><NoteTable rows={s.table} compact /></View> : null}
+                      {s.note ? <View style={{ marginTop: 4 }}><RichNote text={s.note} /></View> : null}
                     </Pressable>
                     <View style={{ alignItems: 'center', gap: space.md }}>
                       <Pressable accessibilityRole="button" accessibilityLabel="播放" onPress={() => speakJa(s.ja)} hitSlop={8}>
