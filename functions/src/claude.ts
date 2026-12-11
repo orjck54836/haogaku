@@ -38,6 +38,9 @@ export async function askJSON(client: AnthropicLike, o: AskOptions): Promise<any
   const attempts: Record<string, unknown>[] = [
     { ...base, thinking: { type: 'disabled' }, output_config: { effort: o.effort, ...(o.schema ? { format: { type: 'json_schema', schema: o.schema } } : {}) } },
     { ...base, thinking: { type: 'disabled' }, output_config: { effort: o.effort } },
+    // Sonnet 5.5 不收 thinking: disabled（400）。沒有這一招的話會一路退到 effort: low，
+    // 批次產生課程時整批都用低投入寫，品質掉了也看不出原因
+    { ...base, output_config: { effort: o.effort, ...(o.schema ? { format: { type: 'json_schema', schema: o.schema } } : {}) } },
     { ...base, output_config: { effort: 'low' } },
     base,
   ];
@@ -112,6 +115,11 @@ export const reportSchema = obj({
   // cat 是毛病類別，手機用來累計「老毛病」（src/lib/habits.ts）。清單兩邊要一樣
   improvements: arr(obj({ issue: str, better: str, explanation: str, cat: { type: 'string', enum: ['particle', 'conj', 'tense', 'polite', 'structure', 'word', 'other'] } })),
   keyPhrases: arr(obj({ ja: str, zh: str })),
+});
+
+/** 文化小知識：一次產生一個主題的三則（基本說法／道地說法／情境練習各一） */
+export const cultureSchema = obj({
+  tips: arr(obj({ kind: { type: 'string', enum: ['basic', 'native', 'practice'] }, title: str, body: str, ja: str, reading: str, zh: str })),
 });
 
 export const lessonSchema = obj({

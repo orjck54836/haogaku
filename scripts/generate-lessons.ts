@@ -48,6 +48,14 @@ const data: Record<string, unknown[]> = fs.existsSync(OUT) ? JSON.parse(fs.readF
 const save = () => { if (!dry) fs.writeFileSync(OUT, JSON.stringify(data)); };
 
 type Job = { key: string; title: string; focus: string; kind: GenKind; level: Level };
+
+/** 進階版要避開的句子：同主題同類型初級版的教學卡和每題正解（見 lessonGen 的 avoid） */
+function avoidFor(job: Job): string[] {
+  if (job.level !== 'L3') return [];
+  const base = (data[job.key.replace(/\|L3$/, '|L2')] ?? []) as any[];
+  return base.flatMap(s => (s.type === 'learn' ? [s.ja] : s.type === 'choice' ? [s.options?.[s.answer]?.text] : []))
+    .filter((x: unknown): x is string => typeof x === 'string' && /[\u3040-\u30ff]/.test(x));
+}
 const jobs: Job[] = [];
 for (const t of topics) {
   if (only && !only.includes(t.id)) continue;
@@ -69,7 +77,7 @@ async function run(job: Job) {
     try {
       const steps = dry
         ? [{ type: 'learn', ja: 'テスト', zh: '測試' }]
-        : await generateLesson(client, MODEL, job.title, job.focus, job.kind, job.level);
+        : await generateLesson(client, MODEL, job.title, job.focus, job.kind, job.level, undefined, avoidFor(job));
       data[job.key] = steps;
       save(); // 每完成一堂就存檔，中斷後重跑會從沒做完的繼續
       done++;

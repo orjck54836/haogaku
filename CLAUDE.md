@@ -100,6 +100,14 @@ function loadX() {
 - **課程**：`src/content/generated/lessons.json`，**初級 261 堂＋進階 261 堂**（87 主題 × 3），兩階都齊了。
   產生要 `ANTHROPIC_API_KEY`（console.anthropic.com 發的 `sk-ant-api03-`，
   Claude Code 的登入憑證不能用）：`npm run generate-lessons -- --levels=L3`
+  - **進階版要和初級拉開**：`lessonGen.ts` 的 L3 說明列了要用的句型（條件、授受、委婉請求、敬語、出狀況時怎麼說），
+    腳本產生 L3 時另外把**同一堂初級版的教學句和正解**帶進去叫它避開（`avoidFor`）。只靠 prompt 說「要比較難」的話，
+    實測進階版常常和初級從同一句開始，切了程度看到同一張卡。所以**重產 L3 前初級那份要先在 lessons.json 裡**。
+  - **文化小知識**：`src/content/generated/culture.json`，key 是 `主題|類型`（不分程度），
+    `npx tsx scripts/generate-culture.ts` 產生（一個主題一次三則，三堂才不會講到同一件事）。
+    顯示在**課程完成頁**（`ui/CultureTip.tsx`），不當成課程裡的一步：後台漏斗用「第幾步／總步數」算，多插一步新舊資料會對不上。
+  - `askJSON` 第三招是「保留 effort、不送 thinking」：Sonnet 5.5 不收 `thinking: disabled`，
+    少了這招會一路退到 `effort: low`，整批課程用低投入寫。
 - **流行語**：`src/content/slang.ts`，100 個，每天輪一個。
   含漢字的要填 `kana`（平假名讀音），假名詞不用——詞形本身就是讀音
 - **主題**：`src/content/topics.ts`。`topicNumber()` 的編號是畫面上的身分，

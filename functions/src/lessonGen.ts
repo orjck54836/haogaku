@@ -7,7 +7,13 @@ export type GenKind = 'basic' | 'native' | 'practice';
 
 const LEVEL_LESSON: Record<Level, string> = {
   L2: 'N5〜N4：實用短句，reading 提供完整平假名',
-  L3: 'N3〜N2：自然的生活會話，可以加入常體與口語，reading 只標較難的漢字讀音（可整句平假名）',
+  L3: `N3〜N2：自然的生活會話，可以加入常體與口語，reading 只標較難的漢字讀音（可整句平假名）。
+**進階版要明顯比初級難**，不是把初級的句子再教一次：
+- 不要教 N5 等級的基本句型（「〜をください」「〜はどこですか」「〜をお願いします」這類單獨成句的說法），要用就用更進一步的形式
+- 句子要有變化和長度：條件（〜たら／〜ば／〜なら）、理由與鋪陳（〜ので／〜んですが）、委婉請求（〜ていただけますか／〜てもらえますか）、
+  授受（〜てくれる／〜てあげる）、推測（〜みたい／〜そう／〜かもしれない）、謙讓與尊敬語
+- 教「出狀況時怎麼說」：要求更換、抱怨得有禮貌、婉拒、確認細節、解釋自己的情況
+- 對方的台詞用日本人實際的語速與說法（含常見省略），考的是聽懂而不是背課本`,
 };
 
 const KANA = /[\u3040-\u30ff]/;  // 有假名才是日文台詞（純中文的情境描述不朗讀）
@@ -72,12 +78,21 @@ ${structure}
 {"steps":[{"type":"learn","ja":"","reading":"","zh":"","note":""},{"type":"choice","label":"店員","line":"","lineZh":"","question":"","options":[{"text":"","sub":"","hint":""}],"answer":0,"explain":""}]}`;
 }
 
+/**
+ * avoid：同一堂課初級版已經教過的句子。產生進階版時帶進去——
+ * 只靠 prompt 說「要比較難」，實測進階版的第一句常常和初級一模一樣（便利商店兩階都從「お弁当、温めますか」開始），
+ * 切了程度看到同一張卡，使用者會以為切換壞了。
+ */
 export async function generateLesson(client: AnthropicLike, model: string, title: string, focus: string, kind: GenKind, level: Level,
-  onUsage?: (u: { inTok: number; outTok: number }) => void) {
+  onUsage?: (u: { inTok: number; outTok: number }) => void, avoid: string[] = []) {
+  const ask = `請設計「${title}」的${{ basic: '基本說法', native: '道地說法', practice: '情境練習' }[kind]}課程。`;
+  const avoidText = avoid.length
+    ? `\n\n以下是初級版這堂課已經教過的句子。進階版**不要**再教這些句子（也不要只改一兩個字），要教更進一步的說法：\n${avoid.slice(0, 20).map(x => `- ${x}`).join('\n')}`
+    : '';
   const r = await askJSON(client, {
-    model, maxTokens: 6000, effort: 'medium', schema: lessonSchema, onUsage,
+    model, maxTokens: 12000, effort: 'medium', schema: lessonSchema, onUsage,
     system: lessonPrompt(title, focus, kind, level),
-    messages: [{ role: 'user', content: `請設計「${title}」的${{ basic: '基本說法', native: '道地說法', practice: '情境練習' }[kind]}課程。` }],
+    messages: [{ role: 'user', content: ask + avoidText }],
   });
   return cleanSteps(r?.steps, kind);
 }
