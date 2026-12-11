@@ -20,6 +20,8 @@ import { chatMemory } from '../lib/reports';
 import { isReadingLesson } from '../content/readings';
 import { openingHints } from '../content/openingHints';
 import { eventHints } from '../lib/inbox';
+import { PRACTICE_TURNS } from '../lib/practice';
+import { quotaUpsell } from '../lib/upsell';
 import { addDoc, collection } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 
@@ -55,6 +57,10 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
    * 邀請是她發的，進來卻換成陌生店員的臉，就不是「跟ゆい練」了。
    */
   const practice = route.params.practice;
+  /** 這一場的 id：後端認它，整場只扣一次額度（functions 的 usePracticeTurn）。每次進來都是新的一場 */
+  const practiceId = useRef(practice ? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` : undefined).current;
+  /** 課後練習只演幾句就收：知道快結束了才撐得完，一般會話 12 句對剛上完課的人太長 */
+  const maxTurns = practice ? PRACTICE_TURNS : MAX_TURNS;
 
   /**
    * 送給 AI 的「我是誰」。每次呼叫都要帶——後端是無狀態的，不帶就等於每場都重新認識。
@@ -159,6 +165,20 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
     }
   }
   const userTurns = history.filter(m => m.role === 'user').length;
+  /** 課後練習演滿了：輸入收起來，換成「看分析」那張收尾卡 */
+  const practiceDone = !!practice && userTurns >= PRACTICE_TURNS;
+  /**
+   * 演滿就記進度（單元進度條的「實戰」那格打勾），不等按分析：訪客沒有分析額度，
+   * 而且「演完」是他自己做到的，跟有沒有看分析無關。結束並分析時說了兩句以上也算（見 finish）
+   */
+  const practiceMarked = useRef(false);
+  function markPractice() {
+    if (!practice || practiceMarked.current) return;
+    practiceMarked.current = true;
+    d.finishPractice(scenario.id.replace(/^t-/, ''));
+    track('practice_done', { scenario: scenario.id, turns: userTurns });
+  }
+  useEffect(() => { if (practiceDone) markPractice(); }, [practiceDone]);
 
   /**
    * 離開前先問一聲。
@@ -246,7 +266,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
   async function openWithAI() {
     setBusy(true);
     try {
-      const r = await aiChatReply(scenario, level, [], learner);
+      const r = await aiChatReply(scenario, level, [], learner, practiceId);
       d.setAiRemaining(r.remaining);
       const msgs: ChatMsg[] = [{ role: 'assistant', content: r.reply }];
       setHistory(msgs);
@@ -254,6 +274,8 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
       play('open', r.reply);
       coach(msgs);
     } catch (e: any) {
+      // 免費版額度用完：給升級面板，關掉一樣回上一頁（沒有開場白，這頁留著也沒事做）
+      if (quotaUpsell(e, 'chat', () => navigation.goBack())) return;
       Alert.alert('無法開始會話', e.message, [{ text: '返回', onPress: () => navigation.goBack() }]);
     } finally { setBusy(false); }
   }
@@ -268,7 +290,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
   const waitingForMe = !busy && !coaching && !listening && !input && history.length > 0
     && history[history.length - 1].role === 'assistant' && !leaving.current;
   useEffect(() => {
-    if (!waitingForMe || nudges.current >= MAX_NUDGES || userTurns >= MAX_TURNS) return;
+    if (!waitingForMe || nudges.current >= MAX_NUDGES || userTurns >= maxTurns) return;
     const id = setTimeout(() => {
       nudges.current += 1;
       setNudge(true);
@@ -304,7 +326,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
     const msg = text.trim();
     if (!msg || busy || history.length === 0) return;
     if (msg.length > 200) return Alert.alert('句子太長了', '一次請輸入 200 字以內');
-    if (userTurns >= MAX_TURNS) return Alert.alert('這場會話已經很充實了', '按右上角「結束並分析」看看你的表現吧');
+    if (userTurns >= maxTurns) return Alert.alert('這場會話已經很充實了', '按右上角「結束並分析」看看你的表現吧');
     const myId = `me-${Date.now()}`;
     const nextHistory: ChatMsg[] = [...history, { role: 'user', content: msg }];
     // 第一句說出口的慶祝在送出當下就出現，不等 AI：那一刻是他自己做到的，跟回覆快慢無關。
@@ -317,7 +339,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
     if (userTurns === 0) track('chat_first_send', { scenario: scenario.id, inbox: !!opener, practice: !!practice });
     if (userTurns === 0 && hasKana(msg)) setCheer(n => n + 1);
     try {
-      const r = await aiChatReply(scenario, level, nextHistory, learner);
+      const r = await aiChatReply(scenario, level, nextHistory, learner, practiceId);
       d.setAiRemaining(r.remaining);
       const aiId = `ai-${Date.now()}`;
       const withReply: ChatMsg[] = [...nextHistory, { role: 'assistant', content: r.reply }];
@@ -331,6 +353,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
       setBubbles(b => b.filter(x => x.id !== myId));
       setHistory(history);
       setInput(msg);
+      if (quotaUpsell(e, 'chat')) return;
       Alert.alert('沒有送出', e.message);
     } finally {
       setBusy(false);
@@ -342,6 +365,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
 
   async function finish() {
     if (reporting || userTurns === 0 || credited.current) return;
+    if (userTurns >= 2) markPractice();
     setReporting(true);
     try {
       leaving.current = true;
@@ -374,6 +398,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
         track('chat_finish', { scenario: scenario.id, turns: userTurns, report: false, practice: !!practice });
         stopSpeech();
         stopRef.current?.();
+        if (quotaUpsell(e, 'report', () => navigation.goBack())) return;
         Alert.alert('這場會話已經記下來了', `XP 和完成紀錄照算，只是這次沒有分析。\n\n${e.message}`,
           [{ text: '好', onPress: () => navigation.goBack() }]);
         return;
@@ -575,7 +600,16 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
           keyboardShouldPersistTaps="handled"
           onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}
           // 「對方正在回覆」改由上方的頭像歪頭＋「…」講，這裡不再放一份
-          ListFooterComponent={nudge && !busy ? (
+          ListFooterComponent={practiceDone && !busy ? (
+            <View style={{ backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: radius.xl, padding: space.lg, gap: space.sm, alignItems: 'center' }}>
+              <T style={{ fontSize: 18, fontWeight: '800', letterSpacing: -0.3 }}>{'演完了！你把剛學的說出口了'}</T>
+              <T variant="small" color={t.sub} style={{ textAlign: 'center', lineHeight: 20 }}>{'看看ゆい怎麼說：哪裡很自然、哪裡可以更好'}</T>
+              <Pressable tapId="練習・看分析" accessibilityRole="button" onPress={finish} disabled={reporting}
+                style={({ pressed }) => ({ marginTop: space.xs, backgroundColor: t.shell, borderRadius: radius.pill, paddingHorizontal: space.xl, paddingVertical: 12, opacity: pressed || reporting ? 0.7 : 1 })}>
+                {reporting ? <ActivityIndicator color="#FFFFFF" /> : <T style={{ fontWeight: '800' }} color="#FFFFFF">{'看ゆい的分析'}</T>}
+              </Pressable>
+            </View>
+          ) : nudge && !busy ? (
             <View style={{ alignSelf: 'center', maxWidth: '92%', backgroundColor: t.surface2, borderRadius: radius.lg, padding: space.md, flexDirection: 'row', gap: space.sm }}>
               <Ionicons name="leaf-outline" size={16} color={t.sub} style={{ marginTop: 1 }} />
               <View style={{ flex: 1 }}>
@@ -599,7 +633,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
 
         {/* 填空句型：照念整句（下面那排）和自己造句之間的那一階。
             選一個詞就送得出一句「有自己資訊」的日文，是從照念跨到自己說的最小一步 */}
-        {frame && !busy ? (
+        {frame && !busy && !practiceDone ? (
           <View style={{ marginHorizontal: space.lg, marginBottom: space.sm }}>
             <Pressable tapId="填空句型" accessibilityRole="button" accessibilityLabel="填空句型"
               onPress={() => { setFrameOpen(o => !o); if (!frameOpen) track('chat_frame_open', { scenario: scenario.id }); }}
@@ -634,10 +668,12 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
 
         {/* 剛學的句子條：AI 的提示是對著「這一句」產的，不一定用得上課裡的說法；
             這條一直留著，他想用剛學的那句時不必回頭翻課。鍵盤打開時收起來，畫面不夠高 */}
-        {practice && !keyboard ? (
+        {practice && !keyboard && !practiceDone ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
             style={{ flexGrow: 0, flexShrink: 0 }}
             contentContainerStyle={{ paddingHorizontal: space.lg, gap: space.sm, paddingBottom: space.sm, alignItems: 'center' }}>
+            {/* 演到第幾句：知道只剩兩句，比不知道還要多久更撐得下去 */}
+            <Pill icon="flag-outline" label={`${userTurns}/${PRACTICE_TURNS} 句`} color={t.sub} bg={t.surface2} />
             <Pill icon="school-outline" label="剛學的" color={t.primary} bg={t.primarySoft} />
             {practice.phrases.map(p => (
               <Pressable tapId="剛學的句子" key={p.ja} accessibilityRole="button"
@@ -650,7 +686,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
           </ScrollView>
         ) : null}
 
-        {hints.length ? (
+        {hints.length && !practiceDone ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
             // 橫向 ScrollView 預設會被壓縮，固定不縮放才不會把兩行字擠在一起
             style={{ flexGrow: 0, flexShrink: 0 }}
@@ -675,7 +711,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
           </View>
         ) : null}
 
-        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.sm, padding: space.md, borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.surface }}>
+        {practiceDone ? null : <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.sm, padding: space.md, borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.surface }}>
           <Pressable tapId="麥克風" accessibilityRole="button" accessibilityLabel={listening ? '停止收音' : '用說的'} onPress={toggleMic} disabled={busy}
             style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center',
               backgroundColor: listening ? t.primary : t.primarySoft, opacity: busy ? 0.4 : 1 }}>
@@ -689,7 +725,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
             style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: input.trim() && !busy && !listening ? t.primary : t.surface2, alignItems: 'center', justifyContent: 'center' }}>
             <Ionicons name="arrow-up" size={22} color={input.trim() && !busy && !listening ? t.onPrimary : t.faint} />
           </Pressable>
-        </View>
+        </View>}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

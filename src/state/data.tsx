@@ -179,6 +179,11 @@ export type Progress = {
    * 圖鑑頁拿來標「練過 n 次」；XP 只給第一次（`MAP_TALK_XP`）。2026-12-10 才加
    */
   mapTalk: Record<string, { n: number; at: number }>;
+  /**
+   * 課後跟ゆい演一次，key 是主題 id（見 lib/practice.ts）。單元進度條的第四格「實戰」看它打勾。
+   * 不放進 completed：那份是「完成課程」的統計，混進去數字會灌水。2026-12-11 才加
+   */
+  practice: Record<string, { n: number; at: number }>;
 };
 /**
  * `miss` 是**最近一次還答錯的詞**：答對就移掉，所以它是「現在還不會」的那份。
@@ -251,7 +256,7 @@ const emptyStore: Store = {
   profile: { onboarded: false, nickname: '', jaName: '', intro: '', photo: '', goal: 'travel', startLevel: 'L2', dailyGoal: 50, speechRate: 1.0, leaderboard: true, plan: 'free' },
   progress: { completed: [], xp: 0, streak: 0, lastDay: null, todayXp: { date: '', xp: 0 }, resume: null, chats: 0, aiRemaining: null, review: emptyReview, chatNotes: [], inbox: null, yuiWelcomed: false, yuiEventDay: null, yuiDailyDay: null, misses: [], lessonLog: [], quizDay: null, habitLog: [],
     // 新的人先送一張：第一週最容易斷，斷在第三天的人幾乎不會再開始第二次
-    days: [], frozenDays: [], freezes: 1, checkins: 0, lastCheckin: null, omikuji: null, omikujiSeen: [], jlpt: {}, jlptXp: [], placement: null, placementLog: [], mapQuiz: {}, mapTalk: {} },
+    days: [], frozenDays: [], freezes: 1, checkins: 0, lastCheckin: null, omikuji: null, omikujiSeen: [], jlpt: {}, jlptXp: [], placement: null, placementLog: [], mapQuiz: {}, mapTalk: {}, practice: {} },
   words: [],
   reports: [],
 };
@@ -417,6 +422,8 @@ type DataCtx = Store & {
   finishMapQuiz: (mapId: string, right: string[], wrong: string[], total: number) => number;
   /** 情境對話練完一輪，回傳拿到的 XP（只有第一次有） */
   finishMapTalk: (mapId: string) => number;
+  /** 課後練習演完一場（主題 id）。同一場呼叫兩次也只記一次由呼叫端負責 */
+  finishPractice: (topicId: string) => void;
   savePlacement: (r: PlacementResult, q?: PlacementQ[], from?: string) => void;
   /** 今天簽到＝抽籤。已經簽過回 null（今天的結果在 progress.omikuji） */
   checkin: () => OmikujiDraw | null;
@@ -1110,6 +1117,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
         [mapId]: { n: (p.mapTalk[mapId]?.n ?? 0) + 1, at: Date.now() } } }));
       return gain;
     },
+    finishPractice: topicId => {
+      withProgress(p => ({ ...p, practice: { ...p.practice,
+        [topicId]: { n: (p.practice[topicId]?.n ?? 0) + 1, at: Date.now() } } }));
+    },
     savePlacement: (r, q, from) => {
       const row: PlacementLogRow = { at: r.at, vocab: r.vocab, cefr: r.cefr, ...(from ? { from } : {}), ...(q ? { q } : {}) };
       withProgress(p => ({ ...p, placement: r,
@@ -1186,6 +1197,7 @@ function merge(d: Partial<Store>): Store {
       // 圖鑑測驗是後來才加的。形狀不對的那一張當沒考過，不要讓「學會 n/18」拿 undefined 去算
       mapQuiz: parseMapQuiz(d.progress?.mapQuiz),
       mapTalk: parseMapTalk(d.progress?.mapTalk),
+      practice: parseMapTalk(d.progress?.practice),
     },
     words: Array.isArray(d.words) ? d.words : [],
     // 降級的人要在載入時就砍到方案額度，不然舊紀錄會比方案說明多

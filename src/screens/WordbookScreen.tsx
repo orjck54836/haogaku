@@ -12,6 +12,7 @@ import { useData, REVIEW_BATCH } from '../state/data';
 import { MASTERED_BOX } from '../lib/mastery';
 import { speakJa, speakWord } from '../lib/speech';
 import { aiExample } from '../lib/ai';
+import { quotaUpsell } from '../lib/upsell';
 import { RootStack } from '../navigation';
 
 /** 一頁的筆數。每筆都帶例句區塊和兩顆播放鍵，10 筆大約一個螢幕多一點，翻一頁看得完 */
@@ -78,6 +79,8 @@ export default function WordbookScreen() {
         setInput('');
       }
     } catch (e: any) {
+      // 額度用完：輸入框留著，明天或訂閱後按一下就好
+      if (quotaUpsell(e, 'word')) return;
       // 例句失敗不該讓輸入白打一場，但沒有讀音和意思的詞條價值有限，所以問一次再存
       Alert.alert('產生例句失敗', `${e?.message ?? '請稍後再試'}`, [
         { text: '取消', style: 'cancel' },
@@ -102,6 +105,7 @@ export default function WordbookScreen() {
       setOpen(ja);
       if (r.remaining !== undefined) d.setAiRemaining(r.remaining);
     } catch (e: any) {
+      if (quotaUpsell(e, 'word')) return;
       Alert.alert('產生例句失敗', e?.message ?? '請稍後再試');
     } finally {
       setBusy('');

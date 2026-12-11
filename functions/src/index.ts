@@ -377,10 +377,52 @@ async function useQuota(uid: string, guest: boolean, limit: number, reportLimit?
       throw new HttpsError('resource-exhausted', `今天的會話分析已經用完（每天 ${reportLimit} 份），但會話還可以繼續練`);
     }
     // 券最多留 3 張：正常一句用一張，留著的只會是第二段失敗或還沒送到的那幾句
+    // 課後練習的場次計數（usePracticeTurn）也要跟著留下來：整筆覆蓋的話，中間用一次小考就把「今天第幾場」歸零
+    const practice = fresh && data.practice ? { practice: data.practice } : {};
     tx.set(ref, { date: today, count: count + 1, reports: reportLimit !== undefined ? reports + 1 : reports,
-      coach: Math.min(3, coachLeft + (coach ? 1 : 0)) });
+      coach: Math.min(3, coachLeft + (coach ? 1 : 0)), ...practice });
     return limit - count - 1;
   });
+}
+
+/**
+ * 課後跟ゆい演一次：**整場只扣 1 次**（手機端見 src/lib/practice.ts）。
+ *
+ * 一般會話每則回覆扣一次，訪客一天 5 次、免費 10 次，而一場要 6〜8 則——
+ * 訪客連一場都練不完，免費的練一場就用掉大半天。課後練習是要把上課的人帶進 AI 的入口，
+ * 入口本身就把額度吃光，等於叫他下次別來。一場 5 次呼叫約 NT$0.1，對「用免費量賣廣告」的目標很便宜。
+ *
+ * 做法：手機每場產一個 practiceId。第一次看到這個 id 照常扣 1 次，並在 usage 記下這場還剩幾次免費；
+ * 同一個 id 之後的呼叫扣那個數字，不動 count。換 id 就是新的一場、再扣一次，所以改 client 也只能「一場一次」。
+ * 免費次數用完（改 client 拉長對話）就回到每則扣一次。跟著日期歸零，跨夜那場從頭算。
+ */
+const PRACTICE_FREE = 4;
+/**
+ * 一天前幾場才「整場扣 1 次」。不設的話 1 次額度換 5 則回覆，一直重開練習就能把每天的 AI 上限放大 5 倍——
+ * 標準方案用滿會從月賺 25 變成月虧 120。一天 3 場對正常使用感覺不到（上 3 堂課、演 3 場已經很多），
+ * 最壞情況每人每月只多約 NT$7。第 4 場起照一般會話每則扣
+ */
+const PRACTICE_SESSIONS_PER_DAY = 3;
+
+async function usePracticeTurn(uid: string, guest: boolean, limit: number, practiceId: string, coach: boolean) {
+  const ref = db.doc(`usage/${uid}`);
+  const free = await db.runTransaction(async tx => {
+    const data = (await tx.get(ref)).data();
+    const fresh = data && data.date === taipeiDate();
+    const p = fresh ? data.practice : undefined;
+    if (!p || p.id !== practiceId || !(p.left > 0)) return null;
+    const coachLeft = (data!.coach as number) ?? 0;
+    tx.set(ref, { practice: { ...p, left: p.left - 1 }, coach: Math.min(3, coachLeft + (coach ? 1 : 0)) }, { merge: true });
+    return limit - ((data!.count as number) ?? 0);
+  });
+  if (free !== null) return { remaining: free, charged: false };
+  const remaining = await useQuota(uid, guest, limit, undefined, coach);
+  // useQuota 剛寫過今天的日期，practice.n 若還在就是今天的（跨夜那筆已被整筆覆蓋掉）
+  await db.runTransaction(async tx => {
+    const n = ((await tx.get(ref)).data()?.practice?.n as number) ?? 0;
+    tx.set(ref, { practice: { id: practiceId, left: n < PRACTICE_SESSIONS_PER_DAY ? PRACTICE_FREE : 0, n: n + 1 } }, { merge: true });
+  });
+  return { remaining, charged: true };
 }
 
 /** 用掉一張第二段的券；沒有券就是沒先送第一段（或已經用過），不給叫 */
@@ -714,7 +756,10 @@ export const aiChat = onCall(chatOpts, async req => {
   const a = await allowanceOf(uid, guest);
   // 開場那一次（還沒說話）也發券：沒有句子可以稱讚或糾正，但第一句的提示和填空最重要——
   // 那是初學者最不敢開口的一刻
-  const remaining = await useQuota(uid, guest, a.aiPerDay, undefined, split);
+  const practiceId = soft(req.data?.practiceId, 40);
+  const { remaining, charged } = practiceId
+    ? await usePracticeTurn(uid, guest, a.aiPerDay, practiceId, split)
+    : { remaining: await useQuota(uid, guest, a.aiPerDay, undefined, split), charged: true };
 
   const head = `你是「皓學日語」app 的日語會話教練，正在和台灣的日語學習者進行角色扮演。
 
@@ -754,9 +799,10 @@ correction 有內容時格式為 {"corrected":"更自然的日文","explanation"
   // 全產是 800 不是 700：稱讚和填空句型多約 80 個 output token。卡在 700 的話 JSON 會被截斷，
   // 而截斷是整句失敗（見 claude.ts 的 truncated），比多付那幾個 token 貴得多。
   // 只產回覆的話 1〜2 句＋讀音＋翻譯約 150，給 400 是留給讀音特別長的時候
+  // 練習的免費回合沒扣額度，失敗也不能退——退了等於倒送一次
   const r = split
-    ? await askClaude(uid, 'chat', system, messages, 400, chatReplySchema)
-    : await askClaude(uid, 'chat', system, messages, 800, chatSchema);
+    ? await askClaude(uid, 'chat', system, messages, 400, chatReplySchema, charged)
+    : await askClaude(uid, 'chat', system, messages, 800, chatSchema, charged);
   const reply = s(r?.reply) || 'すみません、もう一度お願いします。';
   const base = { reply, reading: s(r?.reading), replyZh: s(r?.replyZh), missionComplete: r?.missionComplete === true, remaining };
   if (split) return base;

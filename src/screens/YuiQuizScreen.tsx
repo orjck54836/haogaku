@@ -8,6 +8,7 @@ import { useData, goalLabel } from '../state/data';
 import { track } from '../lib/analytics';
 import { StackProps } from '../navigation';
 import { aiQuiz, QuizQuestion } from '../lib/ai';
+import { quotaUpsell } from '../lib/upsell';
 import { waitQuizPrefetch } from '../lib/quizPrefetch';
 import { quizMaterial, toServerKind, QuizItem, QUIZ_MIN } from '../lib/learner';
 import { QUIZ_XP } from '../lib/rank';
@@ -73,6 +74,8 @@ export default function YuiQuizScreen({ route, navigation }: StackProps<'YuiQuiz
       d.setAiRemaining(r.remaining);
       setQs(r.questions.map(q => ({ ...q, item: material[q.src], shown: shuffle(q.choices) })));
     } catch (e: any) {
+      // 面板關掉後畫面上仍留著原因（YuiSays），不是一片空白
+      quotaUpsell(e, 'quiz');
       setError(e?.message ?? '出題失敗，請再試一次');
     }
   }

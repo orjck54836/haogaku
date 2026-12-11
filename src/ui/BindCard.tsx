@@ -20,7 +20,7 @@ import { track } from '../lib/analytics';
  * 綁定成功後 `isGuest` 會變 false，這張卡自己消失，呼叫端不必處理。
  */
 type Props = {
-  placement: 'done' | 'home';
+  placement: 'done' | 'home' | 'quota';
   style?: object;
 };
 

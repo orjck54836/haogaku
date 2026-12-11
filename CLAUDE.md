@@ -354,6 +354,16 @@ Google 按字元收費，播一個 5 字的單字和一句 60 字的例句成本
 `plans.ts` 的數字只負責**顯示**，真正的額度在 `functions/src/index.ts` 的 `PLAN_ALLOWANCE`。
 兩邊要一起改，不然畫面會承諾後端不給的東西。
 
+## 額度用完的升級引導
+
+`lib/upsell.ts`（觸發）＋ `ui/QuotaUpsell.tsx`（掛在 navigation 最外層的 Modal）。AI 會話、會話分析、ゆい小考、單字本自己加單字撞到上限時，
+呼叫端寫 `if (quotaUpsell(e, kind)) return;`，回 false（不是額度錯誤、或已經是會員）才照舊跳原本的訊息。**新的 AI 功能要一起接上**。
+
+- 第一句先講「明天自動補滿、課程讀物照常免費」，再講訂閱——免費的不收回，不能讓人覺得是被卡住來賣東西。
+- 訂閱多的一定要講到**會員精選**，而且附三張圖鑑照片：只講次數的話訂閱聽起來像買消耗品。
+- 訪客多一張綁定卡：綁定免費、次數 5→10，而且買訂閱本來就要先綁定。
+- 會員不顯示。漏斗：`quota_upsell_shown {kind}` → `quota_upsell_plans {kind}`。
+
 ## 方案資格只信 `entitlements/{uid}`
 
 後端判斷方案時**只讀 `entitlements/{uid}`，不讀 `users/{uid}`**。
@@ -462,6 +472,20 @@ eas update --branch production --message "說明"
 設定在 `app.json` 的 `updates`／`runtimeVersion`，channel 在 `eas.json`，
 理由寫在 `app.config.ts` 檔頭。
 
+## 商店新版提醒
+
+`lib/appUpdate.ts`（判斷）＋ `ui/UpdatePrompt.tsx`（掛在 navigation 最外層的 Modal）。OTA 只推得動 JS，
+舊 binary 連新 runtime 的 OTA 都收不到，所以商店有新版時要叫他自己去更新。
+
+- 最新版本問 App Store 公開的 lookup API（`itunes.apple.com/lookup?bundleId=…&country=tw`），不在 Firestore 另存一個數字：
+  上架即生效、審核中的不算。商店上的「更新說明」取前四行顯示，**送審時那段要寫給使用者看**。
+- 手機版本讀 **`expo-application` 的 `nativeApplicationVersion`**，不能讀 `Constants.expoConfig.version`：
+  OTA 是用現在的 app.json 發的，送到舊 binary 上那個值也會是新版號，永遠判斷成已是最新。
+  `expo-application` 沒寫在 package.json，是 expo-notifications 帶進來的；**不要為了這個補進 package.json**（會動到 fingerprint）。
+- 可以關、同一版一天最多一次；iOS 太舊裝不了新版的不提醒。上課、會話、測驗、付款時不跳，等離開那頁。
+- Expo Go 讀到的是 Expo Go 自己的版號，不會跳；要看畫面得暫時寫死 `installedVersion()`。
+- 漏斗：`update_prompt_shown {from,to}` → `update_prompt_open`。
+
 ## App icon
 
 `assets/icon.png` 是從 `assets/logo.png` 產出來的，不是手工檔案。要換 logo 就重跑產生程序。
@@ -553,8 +577,14 @@ delete-account），**不要為了省事改回首頁**，指向首頁會被退�
 - 句子**選擇題正解優先**：講解卡兩邊的台詞都有，排前面會叫他念店員的話。
 - 會話頁多一條「剛學的」句子（鍵盤打開時收起）；`learner.lesson` 送後端，要角色製造用得上的時機、coach 的提示從裡面挑。
   舊後端不認這格會忽略，所以手機可以先推。
-- 卡片按鈕用墨色：底部「下一堂」是酒紅，主路線不能被搶。
-- 漏斗：`practice_shown` → `practice_open` → `chat_open {practice}` → `chat_first_send {practice}`；條子點擊 `practice_phrase_use`。
+- 入口在完成頁**底部按鈕列**（墨色，和「先到這裡」並排；「下一堂」仍是酒紅主按鈕）和**單元進度條最後一格「跟ゆい實戰」**。
+  原本是捲動區最上面一張卡，上線當天只被點 1 次。實戰格記在 `progress.practice[topicId]`，**不進 `completed`**（那份是完成課程數）。
+- **一場只演 4 句、整場只扣 1 次額度，一天前 3 場才這樣算**（`PRACTICE_TURNS`＋後端 `usePracticeTurn`／`PRACTICE_FREE`／`PRACTICE_SESSIONS_PER_DAY`，兩邊要一起改）。
+  沒有每天上限的話 1 次額度換 5 則，一直重開練習能把每日 AI 上限放大 5 倍，標準方案用滿會虧；第 4 場起照一般會話每則扣。
+  場次記在 `usage/{uid}.practice`，`useQuota` 整筆覆蓋時要把它帶著，不然中間用一次小考計數就歸零。
+  一般會話每則扣一次，訪客一天 5 次——入口本身就把額度吃光等於叫他別來。手機每場產 `practiceId`，換 id 才再扣；
+  演滿 4 句輸入收起、換成「看ゆい的分析」收尾卡，並記 `practice_done`。**要先部署 aiChat 再推 OTA**：舊後端不認 practiceId，每則照扣。
+- 漏斗：`practice_shown` → `practice_open` → `chat_open {practice}` → `chat_first_send {practice}` → `practice_done`；條子點擊 `practice_phrase_use`。
 
 ## ゆい主動傳訊息
 

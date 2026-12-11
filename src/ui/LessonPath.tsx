@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { View, Animated, Easing } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { T } from './index';
+import { Pressable } from './Tap';
 import { useTheme, space, radius, shadows } from '../theme';
 import { allLessons, LessonRef } from '../content/curriculum';
 
@@ -23,8 +24,14 @@ const DOT = 36;
 /** 「平假名：あ行、か行」→「あ行、か行」：單元名已經寫在上面，格子底下只放得下差異 */
 const shortTitle = (title: string) => title.split('：').pop()!;
 
-export default function LessonPath({ current, completed, style }: {
+/**
+ * practice：主題單元最後多一格「實戰」（跟ゆい演一次，見 lib/practice.ts）。
+ * 進度條是完成頁上拉力最強的東西，「三格集滿還差一格」比任何入口都更能把上完課的人帶進 AI。
+ * 不算進「n / 3 堂」：它不是課程，算進去後台的完成課程數就灌水了。
+ */
+export default function LessonPath({ current, completed, style, practice }: {
   current: LessonRef; completed: string[]; style?: object;
+  practice?: { done: boolean; onPress: () => void };
 }) {
   const t = useTheme();
   const steps = allLessons.filter(r => r.group === current.group && r.topic?.id === current.topic?.id);
@@ -38,6 +45,10 @@ export default function LessonPath({ current, completed, style }: {
   // 視窗從剛完成那格的前一格開始：看得到「剛走過的」和「接下來的」，兩邊都要有
   const start = Math.max(0, Math.min(at - 1, steps.length - WINDOW));
   const shown = steps.slice(start, start + WINDOW);
+  // 實戰格只在視窗走到最後一堂時接上：平假名那種長單元不會有（practice 也只有主題課給）
+  const tail = !!practice && start + shown.length === steps.length;
+  // 課都上完、還沒實戰：發光的換成實戰那格
+  const practiceNext = tail && nextAt < 0 && !practice!.done;
 
   const fill = useRef(new Animated.Value(0)).current;   // 剛完成那格打勾
   const line = useRef(new Animated.Value(0)).current;   // 連到下一格的線
@@ -58,7 +69,8 @@ export default function LessonPath({ current, completed, style }: {
 
   if (steps.length < 2 || at < 0) return null;
 
-  const headline = remaining === 0 ? `「${current.group}」全部完成！`
+  const headline = remaining === 0 && practiceNext ? '課都上完了，最後跟ゆい實戰一次'
+    : remaining === 0 ? `「${current.group}」全部完成！`
     : remaining === 1 ? '再一堂就完成這個單元'
     : `再 ${remaining} 堂完成這個單元`;
 
@@ -76,11 +88,15 @@ export default function LessonPath({ current, completed, style }: {
           const done = isDone(r);
           const justNow = i === at;
           const isNext = i === nextAt;
-          const nextNode = shown[k + 1];
+          const nextLesson = shown[k + 1];
+          // 最後一堂後面接實戰格：線也要畫過去
+          const toPractice = !nextLesson && tail;
+          const nextNode = nextLesson ?? (toPractice ? r : undefined);
+          const nextDone = nextLesson ? isDone(nextLesson) : !!practice?.done;
           // 線：兩端都完成就是實的；接到剛完成那格的兩段用動畫，才看得出「剛剛走了這一步」
           const growIn = !!nextNode && i + 1 === at && done;   // 走進來那段，跟打勾一起補滿
           const growing = !!nextNode && justNow;               // 走出去那段，晚一拍長出來
-          const solid = !!nextNode && done && isDone(nextNode) && !growIn && !growing;
+          const solid = !!nextNode && done && nextDone && !growIn && !growing;
           return (
             <View key={r.lesson.id} style={{ flexDirection: 'row', alignItems: 'center', flex: nextNode ? 1 : 0 }}>
               <View style={{ width: DOT, alignItems: 'center' }}>
@@ -108,7 +124,7 @@ export default function LessonPath({ current, completed, style }: {
                       height: 4, backgroundColor: t.primary,
                       // 往下一格的那段只長一半：下一格還沒做，線停在路上，像參考圖那樣「正在往前」
                       width: (growIn ? fill : line).interpolate({
-                        inputRange: [0, 1], outputRange: ['0%', growIn || isDone(nextNode) ? '100%' : '55%'],
+                        inputRange: [0, 1], outputRange: ['0%', growIn || nextDone ? '100%' : '55%'],
                       }),
                     }} />
                   ) : null}
@@ -117,6 +133,30 @@ export default function LessonPath({ current, completed, style }: {
             </View>
           );
         })}
+        {tail ? (
+          <Pressable tapId="進度條・實戰" accessibilityRole="button" accessibilityLabel="跟ゆい實戰一次"
+            onPress={practice!.onPress} style={{ width: DOT, alignItems: 'center' }}>
+            {practiceNext ? (
+              <Animated.View pointerEvents="none" style={{
+                position: 'absolute', width: DOT + 16, height: DOT + 16, borderRadius: (DOT + 16) / 2,
+                top: -8, backgroundColor: t.primarySoft,
+                opacity: halo.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1] }),
+                transform: [{ scale: halo.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1.05] }) }],
+              }} />
+            ) : null}
+            {/* 墨色不是酒紅：完成格已經是酒紅，實戰格要一眼看得出是「另一種」 */}
+            <View style={{ width: DOT, height: DOT, borderRadius: DOT / 2, alignItems: 'center', justifyContent: 'center',
+              backgroundColor: practice!.done ? t.shell : '#FFFFFF', borderWidth: practice!.done ? 0 : 2,
+              borderColor: practiceNext ? t.shell : t.line, borderStyle: practice!.done || practiceNext ? 'solid' : 'dashed' }}>
+              <Ionicons name={practice!.done ? 'checkmark' : 'chatbubbles'} size={practice!.done ? 20 : 17}
+                color={practice!.done ? '#FFFFFF' : practiceNext ? t.shell : t.faint} />
+            </View>
+            <T numberOfLines={1} style={{
+              position: 'absolute', top: DOT + 6, width: 76, textAlign: 'center',
+              fontSize: 11, lineHeight: 14, fontWeight: practiceNext ? '800' : '600',
+            }} color={practiceNext || practice!.done ? t.ink : t.faint}>{'跟ゆい實戰'}</T>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );

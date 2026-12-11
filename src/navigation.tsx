@@ -16,6 +16,8 @@ import { lessonRef } from './content/curriculum';
 import { YUI_SCENARIO } from './lib/inbox';
 import YuiBanner from './ui/YuiBanner';
 import YuiFab from './ui/YuiFab';
+import QuotaUpsell from './ui/QuotaUpsell';
+import UpdatePrompt from './ui/UpdatePrompt';
 import { openYui } from './ui/YuiMessage';
 
 import LoginScreen from './screens/LoginScreen';
@@ -285,6 +287,10 @@ export default function AppNavigator() {
     <YuiBanner route={screen} onOpen={m => openYui((n, p) => navRef.current?.navigate(n as any, p as any), m, 'banner')} />
     {/* 沒有未讀就是一般的跟ゆい聊天（固定開場白，有手寫提示） */}
     <YuiFab route={screen} onOpen={m => openYui((n, p) => navRef.current?.navigate(n as any, p as any), m, 'fab')} />
+    {/* 額度用完的升級引導（lib/upsell.ts）：蓋在會話、小考上面，所以也掛在最外層 */}
+    <QuotaUpsell navigate={n => navRef.current?.navigate(n as any)} />
+    {/* 商店有新版時提醒去更新（lib/appUpdate.ts）：舊 binary 收不到新 runtime 的 OTA，只能叫他自己更新 */}
+    <UpdatePrompt route={screen} />
     </View>
   );
 }

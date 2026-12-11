@@ -27,7 +27,6 @@ import { isReadingLesson } from '../content/readings';
 import { track } from '../lib/analytics';
 import LessonFeedback from '../ui/LessonFeedback';
 import CultureTip from '../ui/CultureTip';
-import PracticeCard from '../ui/PracticeCard';
 import { canPractice, practicePhrases } from '../lib/practice';
 
 /** 外層：AI 主題課先載入內容 */
@@ -188,6 +187,10 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
   }, [finished]);
 
   useEffect(() => { d.setResume(lesson.id, step); }, [step]);
+  // 漏斗起點：完成頁上看得到「跟ゆい演一次」的次數（後台拿 practice_open 除以它）
+  useEffect(() => {
+    if (finished && ref.topic && canPractice(lesson, ref.topic.id)) track('practice_shown', { lesson: lesson.id });
+  }, [finished]);
   // 已在上課時，從「單元內容」點別張回來：跳到那一張
   useEffect(() => {
     if (jump === undefined || route.params.at === undefined) return;
@@ -262,6 +265,20 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
     // 評價（星星）不和綁定搶：星星是常駐的小卡，兩張可以同時在
     const askBind = isGuest
       && (lessonsDone === 1 || lessonsDone === 3 || lessonsDone % 5 === 0);
+    /**
+     * 跟ゆい演一次（見 lib/practice.ts）放在底部按鈕列，和「下一堂」同一個地方。
+     * 原本是捲動區裡的一張卡，上線當天只被點過 1 次——完成頁的人眼睛只看底部那排。
+     * 「下一堂」仍是主按鈕（酒紅），它是墨色次按鈕，跟「先到這裡」並排：不多佔一列高度。
+     * 不傳 lessonId 給會話：這堂已經完成了，傳了會把會話當成另一堂再記一次完成
+     */
+    const practiceOk = !!ref.topic && canPractice(lesson, ref.topic.id);
+    const startPractice = () => {
+      track('practice_open', { lesson: lesson.id });
+      navigation.navigate('Chat', {
+        scenarioId: `t-${ref.topic!.id}`,
+        practice: { lessonId: lesson.id, title: `${ref.topic!.title}・${lesson.title}`, phrases: practicePhrases(lesson) },
+      });
+    };
     const goNext = () => {
       if (!nextRef) return navigation.goBack();
       if (nextRef.lesson.kind === 'ai') navigation.replace('Chat', { scenarioId: nextRef.lesson.scenarioId!, lessonId: nextRef.lesson.id });
@@ -295,7 +312,8 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
           </View>
 
           {/* 取代原本那顆大打勾：打勾改在進度條上「蓋」在剛完成那格，看得到自己走到哪 */}
-          <LessonPath current={ref} completed={d.progress.completed} />
+          <LessonPath current={ref} completed={d.progress.completed}
+            practice={practiceOk ? { done: !!d.progress.practice[ref.topic!.id], onPress: startPractice } : undefined} />
 
           {/* 沒升段的那幾堂也要看到 XP 往哪裡去：只有「+86 XP」看不出意義，
              接著一條「還差 115 XP 升 Lv.3」才有下一個目標。升段那堂由下面的大卡講 */}
@@ -316,15 +334,6 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
               星星不讓位：還沒去商店評過的人每一堂都要看得到（理由見 StarReview 檔頭） */}
           {/* 課後回饋排在綁定和星星前面：它一鍵就答完，而且是唯一說得出「哪一堂、哪裡不好」的地方 */}
           {/* 小知識排在回饋前面：它是這一頁唯一的「內容」，其他都是按鈕和卡 */}
-          {/* 跟ゆい演一次排在所有卡片最前面：這一頁唯一「接著做」的東西（見 lib/practice.ts）。
-              不傳 lessonId 給會話：這堂已經完成了，傳了會把會話當成另一堂再記一次完成 */}
-          {ref.topic && canPractice(lesson, ref.topic.id) ? (
-            <PracticeCard lessonId={lesson.id} role={ref.topic.role} phrases={practicePhrases(lesson)}
-              onStart={() => navigation.navigate('Chat', {
-                scenarioId: `t-${ref.topic!.id}`,
-                practice: { lessonId: lesson.id, title: `${ref.topic!.title}・${lesson.title}`, phrases: practicePhrases(lesson) },
-              })} />
-          ) : null}
           <CultureTip topicId={ref.topic?.id} kind={lesson.genKind} source={lesson.title} />
           <LessonFeedback lessonId={lesson.id} first={firstLesson.current} />
           {askBind ? <BindCard placement="done" /> : null}
@@ -343,7 +352,14 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
             </T>
           ) : null}
           {nextRef ? <Button label={`下一堂：${nextRef.lesson.title}`} icon="arrow-forward" variant="accent" onPress={goNext} /> : null}
-          <Button label={nextRef ? "先到這裡" : "完成"} variant={nextRef ? "ghost" : "primary"} style={{ marginTop: space.sm }} onPress={() => navigation.goBack()} />
+          {practiceOk ? (
+            <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.sm }}>
+              <Button label="跟ゆい演一次" icon="chatbubbles" variant="dark" size="md" tapId="跟ゆい演一次" style={{ flex: 3 }} onPress={startPractice} />
+              <Button label={nextRef ? '先到這裡' : '完成'} variant={nextRef ? 'ghost' : 'outline'} size="md" style={{ flex: 2 }} onPress={() => navigation.goBack()} />
+            </View>
+          ) : (
+            <Button label={nextRef ? "先到這裡" : "完成"} variant={nextRef ? "ghost" : "primary"} style={{ marginTop: space.sm }} onPress={() => navigation.goBack()} />
+          )}
         </View>
       </SafeAreaView>
     );

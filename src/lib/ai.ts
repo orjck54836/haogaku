@@ -100,8 +100,9 @@ export const aiChat = (
  * 稱讚、糾正、提示走 aiCoach，在使用者讀回覆的時候才在背景產。原因見後端 aiChat 的 mode。
  */
 export type ChatReplyOnly = Pick<ChatReply, 'reply' | 'reading' | 'replyZh' | 'missionComplete' | 'remaining'>;
-export const aiChatReply = (scenario: Scenario, level: LevelId, messages: ChatMsg[], learner?: Learner) =>
-  call<ChatReplyOnly>('aiChat', { mode: 'reply', scenario: pick(scenario), level, messages, learner });
+/** practiceId：課後練習的那一場，後端整場只扣一次額度（見 functions 的 usePracticeTurn） */
+export const aiChatReply = (scenario: Scenario, level: LevelId, messages: ChatMsg[], learner?: Learner, practiceId?: string) =>
+  call<ChatReplyOnly>('aiChat', { mode: 'reply', scenario: pick(scenario), level, messages, learner, ...(practiceId ? { practiceId } : {}) });
 
 /**
  * 第二段。messages 要以角色剛產出的那句結尾。

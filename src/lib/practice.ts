@@ -14,6 +14,13 @@ import { Lesson } from '../content/types';
 export type PracticePhrase = { ja: string; zh: string };
 export type Practice = { lessonId: string; title: string; phrases: PracticePhrase[] };
 
+/**
+ * 一場演幾句（使用者說幾句）。後端整場只扣 1 次、之後 4 次免費（PRACTICE_FREE），
+ * 兩邊要一起改：手機多給一句，後端那句就會照一般會話再扣一次。
+ * 4 句大約 2 分鐘，剛好夠把一堂課的情境走一遍，又短到上完課還願意多花這點時間
+ */
+export const PRACTICE_TURNS = 4;
+
 /** 最多幾句。後端 learner 也只收這麼多；條子上再多就要橫向捲很久才找得到 */
 export const PRACTICE_MAX = 6;
 
