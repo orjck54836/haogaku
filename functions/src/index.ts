@@ -1,4 +1,4 @@
-import { quizSystem, quizUser, cleanQuiz, parseMaterial } from './quiz';
+import { quizSystem, quizUser, cleanQuiz, parseMaterial, QuizSrc } from './quiz';
 import { onCall, onRequest, HttpsError, CallableRequest } from 'firebase-functions/v2/https';
 import { defineSecret } from 'firebase-functions/params';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
@@ -986,6 +986,29 @@ const HAS_JA = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f]/;
  *
  * 扣一次 AI 額度（跟會話一則同一個桶）：輸入約 1k、輸出約 1k token，成本和一則回覆差不多。
  */
+/**
+ * ## 預先出題（prefetch）
+ *
+ * 打開小考要等冷啟動（約 3 秒）加模型出 5 題，實測使用者覺得「載入太久」。
+ * 所以小考邀請一出現（浮標掛上「打開ゆい的小考」、AI 教練頁的小考卡），手機就送 `prefetch: true`：
+ * 後端先出好題目存在 `quizCache/{uid}`，**不扣額度**；真的打開時素材對得上就扣一次、直接回題目。
+ *
+ * - 對得上才用：題目的 src 是素材的編號，素材變了（剛收藏一個新字）出處就會指錯，寧可重出。
+ * - 一天最多預產 2 份（`prefetchDay`/`prefetchN`）：不扣額度的路一定要有上限，不然改 client 就能無限白嫖。
+ *   沒打開的那份成本約一則會話回覆（NT$0.02），比讓每個打開的人多等幾秒划算。
+ * - 存 12 小時：邀請本身隔天就換掉，放更久只是在留過期的題目。
+ * - collection 對 client 讀寫全關（規則沒列到就是拒絕）：讀得到就等於跳過額度拿題目。
+ */
+const QUIZ_CACHE_MS = 12 * 3600_000;
+const QUIZ_PREFETCH_PER_DAY = 2;
+const quizHash = (level: string, material: QuizSrc[]) =>
+  createHash('sha1').update(JSON.stringify([level, material])).digest('hex').slice(0, 16);
+
+async function makeQuiz(uid: string, level: ReturnType<typeof parseLevel>, goal: string, material: QuizSrc[], refund: boolean) {
+  const r = await askClaude(uid, 'quiz', quizSystem(LEVEL_GUIDE[level], goal), [{ role: 'user', content: quizUser(material) }], 1500, quizSchema, refund);
+  return cleanQuiz(r, material.length);
+}
+
 export const aiQuiz = onCall(opts, async req => {
   const { uid, guest } = requireUser(req);
   const level = parseLevel(req.data?.level);
@@ -993,12 +1016,36 @@ export const aiQuiz = onCall(opts, async req => {
   const material = parseMaterial(req.data?.material);
   // 少於 3 筆出不了像樣的 5 題（一筆硬拆三題就變成同一個字考三次），手機那邊也是 3 筆才開放
   if (material.length < 3) throw new HttpsError('failed-precondition', '紀錄還不夠出題，先收藏幾個單字或上一堂課吧');
+  const hash = quizHash(level, material);
+  const cacheRef = db.doc(`quizCache/${uid}`);
+
+  if (req.data?.prefetch === true) {
+    const c = (await cacheRef.get()).data();
+    if (c?.hash === hash && Date.now() - c.at < QUIZ_CACHE_MS && c.questions) return { ready: true };
+    const day = taipeiDate();
+    const n = c?.prefetchDay === day ? Number(c.prefetchN) || 0 : 0;
+    if (n >= QUIZ_PREFETCH_PER_DAY) return { ready: false };
+    // 先記次數再出題：出題要好幾秒，同時送兩次 prefetch 的話兩次都會看到 n 還沒加
+    await cacheRef.set({ prefetchDay: day, prefetchN: n + 1 }, { merge: true });
+    // refund=false：這條路沒扣額度，失敗也沒東西可退
+    const questions = await makeQuiz(uid, level, goal, material, false);
+    if (questions.length < 3) return { ready: false };
+    await cacheRef.set({ hash, questions, at: Date.now() }, { merge: true });
+    return { ready: true };
+  }
 
   const a = await allowanceOf(uid, guest);
+  const cached = (await cacheRef.get()).data();
+  if (cached?.hash === hash && Date.now() - cached.at < QUIZ_CACHE_MS && Array.isArray(cached.questions)) {
+    const remaining = await useQuota(uid, guest, a.aiPerDay);
+    // 用掉就清：同一份題目第二次打開要扣第二次額度卻拿到一樣的題，不如重出
+    await cacheRef.set({ hash: FieldValue.delete(), questions: FieldValue.delete(), at: FieldValue.delete() }, { merge: true });
+    return { questions: cached.questions, remaining, cached: true };
+  }
+
   const remaining = await useQuota(uid, guest, a.aiPerDay);
 
-  const r = await askClaude(uid, 'quiz', quizSystem(LEVEL_GUIDE[level], goal), [{ role: 'user', content: quizUser(material) }], 1500, quizSchema);
-  const questions = cleanQuiz(r, material.length);
+  const questions = await makeQuiz(uid, level, goal, material, true);
   // 能用的不到 3 題就當這次失敗：退還額度，讓他重試，不要給一份兩題的小考
   if (questions.length < 3) {
     await refundQuota(uid);

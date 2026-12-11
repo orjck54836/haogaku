@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { Pressable } from '../ui/Tap';
 import { useNavigation } from '@react-navigation/native';
@@ -17,7 +17,8 @@ import { RootStack } from '../navigation';
 import { whenLabel } from '../lib/date';
 import YuiMessage, { useYuiInbox, openYui } from '../ui/YuiMessage';
 import { YUI_SCENARIO } from '../lib/inbox';
-import { quizMaterial, QUIZ_MIN } from '../lib/learner';
+import { quizMaterial, QUIZ_MIN, toServerKind } from '../lib/learner';
+import { prefetchQuiz } from '../lib/quizPrefetch';
 import { habitLog, topHabits, HABIT_LABEL } from '../lib/habits';
 
 export default function AIHubScreen() {
@@ -48,6 +49,10 @@ export default function AIHubScreen() {
   const yui = useYuiInbox();
   const quiz = useMemo(() => quizMaterial({ words: d.words, misses: d.progress.misses, jlpt: d.progress.jlpt, reports: d.reports, mapQuiz: d.progress.mapQuiz }),
     [d.words, d.progress.misses, d.progress.jlpt, d.reports]);
+  // 小考卡看得到就先在背景出題：點進去時題目已經好了（理由見 lib/quizPrefetch.ts）
+  useEffect(() => {
+    if (quiz.length >= QUIZ_MIN) prefetchQuiz(d.profile.startLevel, goalLabel[d.profile.goal], quiz.map(m => ({ kind: toServerKind(m.kind), text: m.text })));
+  }, [quiz]);
   const [cat, setCat] = useState<CatFilter>('all');
   const list = cat === 'all' ? topics : topics.filter(x => x.cat === cat);
 

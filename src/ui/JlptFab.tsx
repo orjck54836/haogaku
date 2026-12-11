@@ -82,6 +82,14 @@ let announcedThisSession = false;
 
 const animate = () => LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
 
+/** 球的直徑。ゆい浮標要拿它對齊，所以拉出來 */
+export const JLPT_SEAL = 66;
+/**
+ * 右下角浮標的中心線，離螢幕右緣多遠。ゆい那顆（YuiFab）疊在日檢上面，兩顆的中心要在同一條直線上。
+ * 日檢的球右緣切在 space.lg（外框 right: lg-6 再 paddingRight 6），所以中心是 lg + 半徑
+ */
+export const FAB_CENTER_RIGHT = space.lg + JLPT_SEAL / 2;
+
 export default function JlptFab({ onPress }: { onPress: () => void }) {
   const t = useTheme();
   const [closed, setClosed] = useState(closedThisSession);
@@ -99,7 +107,7 @@ export default function JlptFab({ onPress }: { onPress: () => void }) {
   }, [fresh]);
 
   if (closed) return null;
-  const SEAL = 66;
+  const SEAL = JLPT_SEAL;
 
   return (
     // 上、右留空間給 ✕：RN 在 iOS 上不把父層外框以外的點擊送給子元件，凸出去的那一塊會點不到。

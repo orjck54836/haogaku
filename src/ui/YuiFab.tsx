@@ -6,7 +6,10 @@ import { useTheme, space, radius } from '../theme';
 import { InboxMsg } from '../lib/inbox';
 import { track } from '../lib/analytics';
 import { useYuiInbox } from './YuiMessage';
-import { useJlptFabShown } from './JlptFab';
+import { useJlptFabShown, FAB_CENTER_RIGHT, JLPT_SEAL } from './JlptFab';
+import { useData, goalLabel } from '../state/data';
+import { quizMaterial, toServerKind } from '../lib/learner';
+import { prefetchQuiz } from '../lib/quizPrefetch';
 
 /**
  * ゆい的浮標：她的頭像，有未讀就在右上角掛紅色數字——跟手機桌面上 LINE 的圖示一樣。
@@ -31,7 +34,13 @@ const TABS = new Set(['Home', 'Course', 'Readings', 'Members', 'Words', 'Me']);
 const TAB_BAR_H = 86;
 const SIZE = 58;
 /** 首頁右下角已經有日檢那顆（66＋上方留給 ✕ 的 14），疊在它上面、隔一小段 */
-const ABOVE_JLPT = 66 + 14 + space.sm;
+const ABOVE_JLPT = JLPT_SEAL + 14 + space.sm;
+/**
+ * 外框固定寬度、以日檢那顆的中心線為中心。原本是 right 固定、寬度跟著下方那行字走，
+ * 頭像置中在「字的寬度」上——字越長頭像越往左歪，有未讀時（「開啟今天的對話」比「跟ゆい聊天」長兩個字）歪得最明顯。
+ * 寬度要放得下最長那行字（7 個字約 93pt），兩倍中心距剛好貼齊螢幕右緣
+ */
+const COL_W = FAB_CENTER_RIGHT * 2;
 
 const HAIR = '#2B2024';
 const SKIN = '#FFE8D9';
@@ -77,6 +86,7 @@ function YuiFace({ bg }: { bg: string }) {
 export default function YuiFab({ route, onOpen }: { route: string | null; onOpen: (m: InboxMsg | null) => void }) {
   const t = useTheme();
   const { msg } = useYuiInbox();
+  const d = useData();
   const jlpt = useJlptFabShown();
   const pop = useRef(new Animated.Value(1)).current;
   const visible = !!route && TABS.has(route);
@@ -88,6 +98,14 @@ export default function YuiFab({ route, onOpen }: { route: string | null; onOpen
     Animated.spring(pop, { toValue: 1, useNativeDriver: true, speed: 12, bounciness: 14 }).start();
   }, [msg?.id, visible]);
 
+  // 浮標掛上「打開ゆい的小考」時先在背景出題，點下去題目已經好了（理由見 lib/quizPrefetch.ts）。
+  // 素材在這裡算，跟小考頁用同一個 quizMaterial：後端要兩邊的素材一字不差才認得出是同一份
+  useEffect(() => {
+    if (msg?.kind !== 'quiz') return;
+    const m = quizMaterial({ words: d.words, misses: d.progress.misses, jlpt: d.progress.jlpt, reports: d.reports, mapQuiz: d.progress.mapQuiz });
+    prefetchQuiz(d.profile.startLevel, goalLabel[d.profile.goal], m.map(x => ({ kind: toServerKind(x.kind), text: x.text })));
+  }, [msg?.id]);
+
   if (!visible) return null;
   const bottom = TAB_BAR_H + space.lg + (route === 'Home' && jlpt ? ABOVE_JLPT : 0);
 
@@ -97,7 +115,7 @@ export default function YuiFab({ route, onOpen }: { route: string | null; onOpen
   };
 
   return (
-    <View pointerEvents="box-none" style={{ position: 'absolute', right: space.lg + 4, bottom }}>
+    <View pointerEvents="box-none" style={{ position: 'absolute', right: FAB_CENTER_RIGHT - COL_W / 2, width: COL_W, bottom, alignItems: 'center' }}>
       <Pressable tapId={msg ? 'ゆい浮標（未讀）' : 'ゆい浮標'} accessibilityRole="button"
         accessibilityLabel={msg ? `ゆい傳來 1 則訊息：${msg.zh || msg.ja}。點一下回覆` : '跟ゆい聊天'}
         onPress={press} hitSlop={6}

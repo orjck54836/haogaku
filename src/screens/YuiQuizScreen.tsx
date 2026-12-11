@@ -8,6 +8,7 @@ import { useData, goalLabel } from '../state/data';
 import { track } from '../lib/analytics';
 import { StackProps } from '../navigation';
 import { aiQuiz, QuizQuestion } from '../lib/ai';
+import { waitQuizPrefetch } from '../lib/quizPrefetch';
 import { quizMaterial, toServerKind, QuizItem, QUIZ_MIN } from '../lib/learner';
 import { QUIZ_XP } from '../lib/rank';
 
@@ -66,6 +67,8 @@ export default function YuiQuizScreen({ route, navigation }: StackProps<'YuiQuiz
     setError(null);
     setQs(null);
     try {
+      // 邀請出現時已經在背景出題（lib/quizPrefetch.ts），還沒跑完就等它，後端才拿得到存好的那份
+      await waitQuizPrefetch();
       const r = await aiQuiz(d.profile.startLevel, goalLabel[d.profile.goal], material.map(m => ({ kind: toServerKind(m.kind), text: m.text })));
       d.setAiRemaining(r.remaining);
       setQs(r.questions.map(q => ({ ...q, item: material[q.src], shown: shuffle(q.choices) })));
