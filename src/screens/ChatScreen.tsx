@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { habitLog, topHabits, habitMemo } from '../lib/habits';
 import { View, TextInput, FlatList, KeyboardAvoidingView, Platform, Alert, ScrollView, ActivityIndicator, Keyboard } from 'react-native';
 import { Pressable } from '../ui/Tap';
+import AiCost from '../ui/AiCost';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { T, Pill } from '../ui';
@@ -108,6 +109,9 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
    * 也順便省掉一次 AI 開場的呼叫。
    */
   const opener = route.params.opener;
+  const via = route.params.via;
+  /** 是不是從ゆい的訊息點進來的：籤頁「跟ゆい聊這句」也走 opener，但不是她傳的那則 */
+  const fromInbox = !!opener && !via;
   // 課後練習一律從這個情境的開場白開始：要演的就是剛學的那一幕，接上次聊的反而離題
   const opening = opener?.ja ?? (memory.times && !practice ? undefined : scenario.opening);
   const openingZh = opener ? opener.zh : scenario.openingZh ?? '';
@@ -240,9 +244,10 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
 
   useEffect(() => {
     // 補上會話漏斗的入口：以前只有 chat_finish，分不出是沒人進來還是進來就走
-    track('chat_open', { scenario: scenario.id, inbox: !!opener, practice: !!practice });
+    track('chat_open', { scenario: scenario.id, inbox: fromInbox, practice: !!practice, ...(via ? { via } : {}) });
     // 打開了就算讀過。放在這裡不放在點擊處：通知點進來的那條路不經過首頁
-    if (opener) d.clearInbox();
+    // 籤頁進來的不清：她傳的那則（可能是小考邀請）還沒讀
+    if (fromInbox) d.clearInbox();
     // 有預設開場白時第一次打後端是使用者的第一句，趁他在聽、在想的時候先預熱，冷啟動就不會算在他頭上。
     // 沒有開場白的話 openWithAI 本身就會叫醒後端，不必多打一次
     if (opening) { warmChat(); play('open', opening); }
@@ -362,7 +367,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
     setInput(''); setHints([]); setFrame(null); setFrameOpen(false); setNudge(false); setBusy(true);
     // 上一句的第二段可能還沒回來：作廢它，不然它會在等回覆的時候把舊提示放回畫面
     turnSeq.current++; setCoaching(false);
-    if (userTurns === 0) track('chat_first_send', { scenario: scenario.id, inbox: !!opener, practice: !!practice });
+    if (userTurns === 0) track('chat_first_send', { scenario: scenario.id, inbox: fromInbox, practice: !!practice, ...(via ? { via } : {}) });
     if (userTurns === 0 && hasKana(msg)) setCheer(n => n + 1);
     try {
       const t0 = Date.now();
@@ -638,6 +643,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
                 style={({ pressed }) => ({ marginTop: space.xs, backgroundColor: t.shell, borderRadius: radius.pill, paddingHorizontal: space.xl, paddingVertical: 12, opacity: pressed || reporting ? 0.7 : 1 })}>
                 {reporting ? <ActivityIndicator color="#FFFFFF" /> : <T style={{ fontWeight: '800' }} color="#FFFFFF">{'看ゆい的分析'}</T>}
               </Pressable>
+              <AiCost center />
             </View>
           ) : wrapOffer && !busy ? (
             <View style={{ backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: radius.xl, padding: space.lg, gap: space.sm, alignItems: 'center' }}>
@@ -647,6 +653,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
                 style={({ pressed }) => ({ marginTop: space.xs, backgroundColor: t.shell, borderRadius: radius.pill, paddingHorizontal: space.xl, paddingVertical: 12, opacity: pressed || reporting ? 0.7 : 1 })}>
                 {reporting ? <ActivityIndicator color="#FFFFFF" /> : <T style={{ fontWeight: '800' }} color="#FFFFFF">{'看這場的分析'}</T>}
               </Pressable>
+              <AiCost center />
               <Pressable tapId="會話・繼續聊" accessibilityRole="button" onPress={() => setWrapDismissed(true)} hitSlop={8}>
                 <T variant="small" color={t.sub} style={{ fontWeight: '700' }}>{'再聊一下'}</T>
               </Pressable>
@@ -736,6 +743,9 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
             {missionDone ? <Pill icon="checkmark-circle" label="任務完成" color={t.success} bg={t.successSoft} /> : null}
             {!practice && userTurns > 0 && userTurns < SOFT_TURNS
               ? <Pill icon="flag-outline" label={`再 ${SOFT_TURNS - userTurns} 句看分析`} color={t.sub} bg={t.surface2} /> : null}
+            {/* 每送一句就用 1 次：剩幾次放在送出前看得到的地方，不要等撞到上限才知道。課後練習整場只算 1 次，講那個 */}
+            {practice ? <Pill icon="sparkles-outline" label="這場只算 1 次" color={t.sub} bg={t.surface2} />
+              : d.progress.aiRemaining !== null ? <Pill icon="sparkles-outline" label={`今天剩 ${d.progress.aiRemaining} 次`} color={t.sub} bg={t.surface2} /> : null}
             <Pill icon="bulb-outline" label="照著說" color={t.sub} bg={t.surface2} />
             {hints.map(h => (
               <Pressable tapId="提示句" key={h.ja} accessibilityRole="button" onPress={() => setInput(h.ja)}

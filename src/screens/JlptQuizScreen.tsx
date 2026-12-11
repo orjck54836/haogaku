@@ -8,6 +8,7 @@ import { useData } from '../state/data';
 import { track } from '../lib/analytics';
 import { StackProps } from '../navigation';
 import { JlptQuestion, questionsOf, jlptTypes } from '../content/jlpt';
+import { AskYuiChoice } from '../ui/AskYui';
 
 /** 一次最多 10 題：題庫長大以後一次做完整級會太長，做到一半離開的人最多 */
 const PER_ROUND = 10;
@@ -166,6 +167,11 @@ export default function JlptQuizScreen({ route, navigation }: StackProps<'JlptQu
           <T variant="heading" color={picked === answer ? t.success : t.danger}>{picked === answer ? '答對了' : `正解：${answer}`}</T>
           <T variant="small" color={t.ink} style={{ marginTop: space.sm, lineHeight: 21 }}>{q.explain}</T>
         </Card>
+        {/* 選錯的才問：題目的解說只講正解，「我選的那個哪裡不行」要問ゆい。一題只答一次，所以沒有「看完再答對」 */}
+        {picked !== answer && picked ? (
+          <AskYuiChoice key={q.id} level={d.profile.startLevel} source={`日檢 ${level}`} solved={false}
+            input={{ kind: 'choice', line: q.passage ?? '', question: `${meta.ask}　${q.q}`, answer, pick: picked, explain: q.explain }} />
+        ) : null}
         <Button label={i + 1 >= items.length ? '看結果' : '下一題'} style={{ marginTop: space.lg }} onPress={next} />
       </> : null}
     </Screen>

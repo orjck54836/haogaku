@@ -8,7 +8,7 @@
  * 呼叫端：`if (quotaUpsell(e, 'chat')) return;`，回 false 時照舊顯示原本的錯誤
  * （不是額度錯誤、已經是會員、或面板還沒掛上）。
  */
-export type UpsellKind = 'chat' | 'report' | 'quiz' | 'word';
+export type UpsellKind = 'chat' | 'report' | 'quiz' | 'word' | 'explain';
 export type UpsellReq = { kind: UpsellKind; onClose?: () => void };
 
 let listener: ((r: UpsellReq) => boolean) | null = null;

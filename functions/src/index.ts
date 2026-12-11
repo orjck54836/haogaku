@@ -9,7 +9,8 @@ import Anthropic from '@anthropic-ai/sdk';
 import { TextToSpeechClient } from '@google-cloud/text-to-speech';
 import { createHash } from 'crypto';
 import { generateLesson, GenKind } from './lessonGen';
-import { askJSON, chatSchema, chatReplySchema, chatCoachSchema, reportSchema, exampleSchema, quizSchema } from './claude';
+import { askJSON, chatSchema, chatReplySchema, chatCoachSchema, reportSchema, exampleSchema, quizSchema, explainChoiceSchema, explainLineSchema, explainAskSchema, explainWordSchema } from './claude';
+import { parseExplain, explainKey, explainSystem, explainUser, cleanExplain } from './explain';
 import { SCENARIOS, SCENARIO_BY_TITLE, ScenarioDef } from './scenarios';
 // 排名賽（見 arena.ts）。放在獨立檔案：裡面是純函式為主，拆開才能在本機直接試
 export { battleStart, battleSubmit, battleSweep } from './arena';
@@ -320,7 +321,7 @@ const taipeiMonth = () => taipeiDate().slice(0, 7);
  *
  * 寫入是射後不理：成本統計再重要也不該讓使用者的請求失敗。
  */
-type CostKind = 'chat' | 'report' | 'lesson' | 'example' | 'quiz';
+type CostKind = 'chat' | 'report' | 'lesson' | 'example' | 'quiz' | 'explain';
 
 function costRef(uid: string) {
   return db.doc(`costs/${uid}_${taipeiDate()}`);
@@ -379,8 +380,10 @@ async function useQuota(uid: string, guest: boolean, limit: number, reportLimit?
     // 券最多留 3 張：正常一句用一張，留著的只會是第二段失敗或還沒送到的那幾句
     // 課後練習的場次計數（usePracticeTurn）也要跟著留下來：整筆覆蓋的話，中間用一次小考就把「今天第幾場」歸零
     const practice = fresh && data.practice ? { practice: data.practice } : {};
+    // 免費開場的次數（useFreeOpening）同理，洗掉的話一天能拿到無限次免費開場
+    const openings = fresh && data.openings ? { openings: data.openings } : {};
     tx.set(ref, { date: today, count: count + 1, reports: reportLimit !== undefined ? reports + 1 : reports,
-      coach: Math.min(3, coachLeft + (coach ? 1 : 0)), ...practice });
+      coach: Math.min(3, coachLeft + (coach ? 1 : 0)), ...practice, ...openings });
     return limit - count - 1;
   });
 }
@@ -423,6 +426,32 @@ async function usePracticeTurn(uid: string, guest: boolean, limit: number, pract
     tx.set(ref, { practice: { id: practiceId, left: n < PRACTICE_SESSIONS_PER_DAY ? PRACTICE_FREE : 0, n: n + 1 } }, { merge: true });
   });
   return { remaining, charged: true };
+}
+
+/**
+ * 會話開場（使用者還沒說話、由 AI 先開口的那一句）**不扣額度**。
+ *
+ * 聊過的情境再進來時，開場白由 AI 接著上次的內容產生——使用者只是點開，什麼都還沒做就少一次，
+ * 他不會知道。一句開場約 NT$0.02，拿這個扣額度換來的是「我沒說話怎麼次數變少了」。
+ * 但完全不擋的話，改 client 一直叫開場就是無限的免費 AI，所以一天前 `FREE_OPENINGS` 次才免費，之後照常扣。
+ * 回傳 null 表示今天的免費開場用完了。
+ */
+const FREE_OPENINGS = 5;
+async function useFreeOpening(uid: string, limit: number, coach: boolean): Promise<number | null> {
+  const ref = db.doc(`usage/${uid}`);
+  return db.runTransaction(async tx => {
+    const data = (await tx.get(ref)).data();
+    const today = taipeiDate();
+    const fresh = data && data.date === today;
+    const n = fresh ? ((data!.openings as number) ?? 0) : 0;
+    if (n >= FREE_OPENINGS) return null;
+    const count = fresh ? ((data!.count as number) ?? 0) : 0;
+    const coachLeft = fresh ? ((data!.coach as number) ?? 0) : 0;
+    // 跨日時 data 是昨天的：只寫今天的欄位，count 歸零（和 useQuota 整筆覆蓋同一個意思）
+    if (fresh) tx.set(ref, { openings: n + 1, coach: Math.min(3, coachLeft + (coach ? 1 : 0)) }, { merge: true });
+    else tx.set(ref, { date: today, count: 0, reports: 0, openings: 1, coach: coach ? 1 : 0 });
+    return limit - count;
+  });
 }
 
 /** 用掉一張第二段的券；沒有券就是沒先送第一段（或已經用過），不給叫 */
@@ -757,8 +786,11 @@ export const aiChat = onCall(chatOpts, async req => {
   // 開場那一次（還沒說話）也發券：沒有句子可以稱讚或糾正，但第一句的提示和填空最重要——
   // 那是初學者最不敢開口的一刻
   const practiceId = soft(req.data?.practiceId, 40);
+  const opening = history.length === 0;
+  const freeLeft = !practiceId && opening ? await useFreeOpening(uid, a.aiPerDay, split) : null;
   const { remaining, charged } = practiceId
     ? await usePracticeTurn(uid, guest, a.aiPerDay, practiceId, split)
+    : freeLeft !== null ? { remaining: freeLeft, charged: false }
     : { remaining: await useQuota(uid, guest, a.aiPerDay, undefined, split), charged: true };
 
   const head = `你是「皓學日語」app 的日語會話教練，正在和台灣的日語學習者進行角色扮演。
@@ -1163,6 +1195,44 @@ export const aiExample = onCall(opts, async req => {
   return { ...result, remaining, cached: false };
 });
 
+
+/**
+ * ゆい解說：課程答錯「為什麼不是這個？」、讀物長按「這句什麼意思？」（prompt 在 explain.ts）。
+ *
+ * - **快取查在扣額度之前**（和 aiExample 同一個理由）：同一題選同一個錯答的人很多，
+ *   命中的那次沒花錢，扣額度等於在罰卡在熱門錯題的人。快取 key 是內容的 hash，見 explainKey。
+ * - `explains` 對 client 讀寫全關（rules 沒列＝全擋）：開放讀等於跳過額度撈別人產生的內容。
+ * - 回來的東西不能用（空的）就退額度、不寫快取，下次重問還有機會。
+ */
+export const aiExplain = onCall(opts, async req => {
+  const { uid, guest } = requireUser(req);
+  const level = parseLevel(req.data?.level);
+  const x = parseExplain(req.data);
+  if (!x) throw new HttpsError('invalid-argument', '缺少要解說的內容');
+
+  const hash = createHash('sha1').update(explainKey(x, level)).digest('hex').slice(0, 16);
+  const ref = db.doc(`explains/${hash}`);
+  const cached = await ref.get();
+  if (cached.exists) return { ...cached.data()!.result, cached: true };
+
+  const a = await allowanceOf(uid, guest);
+  const remaining = await useQuota(uid, guest, a.aiPerDay);
+  const schema = { choice: explainChoiceSchema, line: explainLineSchema, ask: explainAskSchema, word: explainWordSchema }[x.kind];
+  const r = await askClaude(uid, 'explain', explainSystem(LEVEL_GUIDE[level], x.kind), [{ role: 'user', content: explainUser(x) }],
+    x.kind === 'ask' || x.kind === 'word' ? 900 : 700, schema);
+  const result: any = cleanExplain(x.kind, r);
+  if (!result) {
+    await refundQuota(uid);
+    throw new HttpsError('internal', 'ゆい這次沒想好怎麼說，請再試一次');
+  }
+  // 問了和日文無關的：退額度、不寫快取（模型可能看走眼，下次該有機會翻盤）
+  if (result.offTopic) {
+    await refundQuota(uid);
+    return { ...result, remaining: remaining + 1, cached: false };
+  }
+  await ref.set({ result, level, createdAt: Date.now() }).catch(e => console.warn('explain cache failed', e));
+  return { ...result, remaining, cached: false };
+});
 
 // ---------- 使用者行為分析 ----------
 

@@ -151,6 +151,12 @@ export const quizSchema = obj({
   questions: arr(obj({ src: { type: 'integer' }, q: str, line: str, lineZh: str, choices: arr(str), explain: str })),
 });
 
+/** ゆい解說（見 explain.ts）。兩種各一份 schema：放在同一份裡會讓模型兩邊的欄位都填 */
+export const explainChoiceSchema = obj({ why: str, rule: str, example: obj({ ja: str, kana: str, zh: str }) });
+export const explainLineSchema = obj({ kana: str, meaning: str, points: arr(obj({ ja: str, zh: str })) });
+export const explainAskSchema = obj({ onTopic: { type: 'boolean' }, answer: str, examples: arr(obj({ ja: str, kana: str, zh: str })) });
+export const explainWordSchema = obj({ usage: str, confuse: arr(obj({ ja: str, zh: str })), examples: arr(obj({ ja: str, kana: str, zh: str })) });
+
 export const exampleSchema = obj({
   found: { type: 'boolean' },
   ja: str, kana: str, zh: str,

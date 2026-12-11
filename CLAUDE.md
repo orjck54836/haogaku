@@ -601,6 +601,46 @@ delete-account），**不要為了省事改回首頁**，指向首頁會被退�
   演滿 4 句輸入收起、換成「看ゆい的分析」收尾卡，並記 `practice_done`。**要先部署 aiChat 再推 OTA**：舊後端不認 practiceId，每則照扣。
 - 漏斗：`practice_shown` → `practice_open` → `chat_open {practice}` → `chat_first_send {practice}` → `practice_done`；條子點擊 `practice_phrase_use`。
 
+## ゆい解說：卡住的那一刻接到 AI
+
+**ゆい是隨時可以問的小幫手，不只是會話對象**（2026-12-12 使用者確認的方向）。「看不懂／答錯／不會用」的時刻都該能問她，
+共用 `ui/AskYui.tsx`＋後端 `aiExplain`，帶著那一刻的內容問、接得回會話、按之前看得到次數。現在的入口：
+
+- **浮標**點了先開「問ゆい」面板（`AskYuiSheet`，`kind: 'ask'`）：直接打字問，下面是從他紀錄挑的建議問題（點了只填進框、不直接問）和「跟ゆい聊天」。
+  **有未讀也先開面板**，訊息排在最上面「回覆她／打開小考」——未讀是常態（每日問候），直接進對話的話面板幾乎打不開。
+  只回日文相關的，無關的 `onTopic: false` 退額度、不寫快取（不然就是一支免費的通用 AI）。快取 key 去掉標點空白。漏斗 `yui_sheet_open {unread}`。
+- **課程、日檢模擬、ゆい小考答錯**：`AskYuiChoice`（日檢和小考一題只答一次，`solved` 固定 false）。
+- **讀物每行**：`AskYuiLine`。
+- **單字本（每個詞都展得開）、單字圖鑑詳細卡**：`AskYuiWord`（`kind: 'word'`：語感、易混詞、兩句例句）。圖鑑鎖住的預覽詞不給。
+
+`functions/src/explain.ts`（prompt）＋ 後端 `aiExplain` ＋ `ui/AskYui.tsx`。原因：課程（88%）和讀物（38%）是最多人用的功能，但 AI 只在另外打開會話時才碰得到。
+卡住的那一刻最想問，而問的內容（他選了哪個錯答、哪一句看不懂）是通用 AI 拿不到的。
+
+- **課程答錯**：題目下方「問ゆい：為什麼不是「…」？」（`AskYuiChoice`），回「他選的那個本身是什麼意思、為什麼這題不行」＋一句規則＋一句新例句。答對後也留著；五十音課不給。
+- **讀物**：每行「看中譯」右邊一個「問ゆい」（長按整行也行，但長按沒人會自己發現），跳面板回整句讀音、意思、1〜3 個難點（`AskYuiLine`）。
+- **快取查在扣額度之前**，key 是**內容**的 hash（不是課程 id＋第幾步：重產或初級進階同 id 不同內容時會回錯題）。同一題選同一個錯答全站只付一次。
+  `explains` 對 client 全關（rules 沒列＝全擋）。回來是空的就退額度、不寫快取。扣 1 次 AI 額度，撞上限走 `quotaUpsell(e, 'explain')`。
+- **籤抽完「跟ゆい聊這句」**：寫死的開場白（`inbox.ts` 的 `omikujiOpener`，結尾 `OMIKUJI_TAIL` 認提示），零成本。`Chat` 帶 `via: 'omikuji'`：
+  不算成點ゆい訊息進來（`inbox` 為 false），也**不清掉**她還沒讀的那則。
+- 漏斗：`explain_open {kind, where}` → `explain_done {kind, where, cached}`；籤 → `chat_open {via: 'omikuji'}`。後台成本表多一欄「解說」。
+- **要先部署 `aiExplain` 再推 OTA**：沒部署的話按了只會看到「AI 暫時無法回應」。
+- **互動接續**：看過解說之後才答對，ゆい跳一下說「對了」（`explain_then_right`）；看完還不懂有「跟ゆい聊這題／這句」，
+  帶著題目進會話（`inbox.ts` 的 `explainOpener`，`via: 'explain'`），之後照一般會話扣。讀物的難點點了會唸。
+
+## AI 次數：花之前一定看得到
+
+2026-12-12 檢查出兩個「沒做什麼就少一次」：聊過的情境再進去時 AI 產的開場白，和打開ゆい小考。現在的規則：
+
+- **會扣次數的按鈕旁邊一律掛 `ui/AiCost`**（「用 1 次・今天剩 n」，快取命中改顯示「有人問過，沒扣」）。新的 AI 功能要一起掛，
+  `QuotaScreen` 的「這些情況會用掉次數」也要補一條——漏一種，那一種就是客訴。
+- **會話開場不扣**（後端 `useFreeOpening`，每天前 `FREE_OPENINGS` 5 次；之後照扣，不然改 client 一直叫開場就是免費 AI）。
+  usage 文件多一個 `openings` 計數，`useQuota` 整筆覆蓋時要帶著（和 `practice` 同一個坑）。
+- **小考按「開始小考」才出題扣次數**，打開頁面不扣（預先出好的那份照樣秒開）。
+- 讀物的「問ゆい」是先開面板、再按「請ゆい解說這句」：每行旁邊那個小字放不下次數。
+- 會話頁提示列有「今天剩 n 次」（課後練習顯示「這場只算 1 次」），分析按鈕下也有。
+- `QuotaScreen` 的 `PRACTICE_CHEAP_SESSIONS`／`FREE_OPENINGS_SHOWN` 是抄後端的數字，兩邊一起改。
+
+
 ## ゆい主動傳訊息
 
 `src/lib/inbox.ts` ＋ `src/ui/YuiMessage.tsx`。AI 會話用的人少，主因是要自己決定「去聊」和「聊什麼」；

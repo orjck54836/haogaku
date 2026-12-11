@@ -10,6 +10,7 @@ import { speakJa } from '../lib/speech';
 import { CHECKIN_XP, CHECKIN_SEVENTH_XP } from '../lib/rank';
 import { luckKana, luckLines, omikujiPhrases, phraseById } from '../content/omikuji';
 import { StackProps } from '../navigation';
+import { omikujiOpener, YUI_SCENARIO } from '../lib/inbox';
 
 /**
  * 每日簽到＝抽御神籤。內容和規則見 content/omikuji.ts。
@@ -17,7 +18,7 @@ import { StackProps } from '../navigation';
  * 抽之前刻意做一段搖籤筒的動畫（不到一秒）：結果是按下去那一刻就決定的，
  * 但直接跳出來就跟原本的「+5 XP」一樣沒感覺。期待感就在那一下搖晃裡。
  */
-export default function OmikujiScreen(_: StackProps<'Omikuji'>) {
+export default function OmikujiScreen({ navigation }: StackProps<'Omikuji'>) {
   const t = useTheme();
   const d = useData();
   const p = d.progress;
@@ -143,6 +144,12 @@ export default function OmikujiScreen(_: StackProps<'Omikuji'>) {
                 <SaveButton ja={phrase.ja} kana={phrase.kana} zh={phrase.zh} source="御神籤" />
               </View>
             </Card>
+          ) : null}
+
+          {/* 抽完就有話題：今天的話題就是這句，點了ゆい先開口（寫死的開場白，不叫 AI） */}
+          {phrase && draw ? (
+            <Button tapId="籤・跟ゆい聊" label="跟ゆい聊這句" icon="chatbubble-ellipses-outline" style={{ marginTop: space.md }}
+              onPress={() => navigation.navigate('Chat', { scenarioId: YUI_SCENARIO, opener: omikujiOpener(draw.luck, phrase), via: 'omikuji' })} />
           ) : null}
 
           <T variant="small" color={t.faint} style={{ textAlign: 'center', marginTop: space.lg }}>

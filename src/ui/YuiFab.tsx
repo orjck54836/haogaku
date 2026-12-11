@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Animated, Text, View } from 'react-native';
 import Svg, { Circle, ClipPath, Defs, Ellipse, G, Path } from 'react-native-svg';
 import { Pressable } from './Tap';
@@ -10,6 +10,9 @@ import { useJlptFabShown, FAB_CENTER_RIGHT, JLPT_SEAL } from './JlptFab';
 import { useData, goalLabel } from '../state/data';
 import { quizMaterial, toServerKind } from '../lib/learner';
 import { prefetchQuiz } from '../lib/quizPrefetch';
+import { AskYuiSheet } from './AskYui';
+import { ChatAvatar } from './ChatAvatar';
+import { T, Button } from './index';
 
 /**
  * ゆい的浮標：她的頭像，有未讀就在右上角掛紅色數字——跟手機桌面上 LINE 的圖示一樣。
@@ -83,12 +86,19 @@ function YuiFace({ bg }: { bg: string }) {
   );
 }
 
-export default function YuiFab({ route, onOpen }: { route: string | null; onOpen: (m: InboxMsg | null) => void }) {
+/**
+ * 點下去先開「問ゆい」面板（ui/AskYui 的 AskYuiSheet），不直接進對話：ゆい是隨時可以問的小幫手，不只是聊天對象。
+ * 還沒讀的訊息排在面板最上面，「回覆她」一下就進去——多一下換來的是每天都碰得到問答。
+ */
+export default function YuiFab({ route, onOpen, navigate }: {
+  route: string | null; onOpen: (m: InboxMsg | null) => void; navigate: (name: string, params?: object) => void;
+}) {
   const t = useTheme();
   const { msg } = useYuiInbox();
   const d = useData();
   const jlpt = useJlptFabShown();
   const pop = useRef(new Animated.Value(1)).current;
+  const [sheet, setSheet] = useState(false);
   const visible = !!route && TABS.has(route);
 
   // 新訊息到的那一刻彈一下：數字從 0 變 1 不會動的話，常駐在角落的東西很快就被當成背景
@@ -109,15 +119,30 @@ export default function YuiFab({ route, onOpen }: { route: string | null; onOpen
   if (!visible) return null;
   const bottom = TAB_BAR_H + space.lg + (route === 'Home' && jlpt ? ABOVE_JLPT : 0);
 
-  const press = () => {
+  const press = () => { track('yui_sheet_open', { unread: !!msg }); setSheet(true); };
+  const openMsg = () => {
     if (msg) track('inbox_open', { via: 'fab', kind: msg.kind });
+    setSheet(false);
     onOpen(msg);
   };
+  const top = msg ? (
+    <View style={{ backgroundColor: t.primarySoft, borderRadius: radius.lg, padding: space.md, marginBottom: space.lg }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+        <ChatAvatar who="yui" mood="idle" cheer={0} size={32} />
+        <View style={{ flex: 1 }}>
+          <T variant="caption" color={t.primary} style={{ fontWeight: '700' }}>{msg.kind === 'quiz' ? 'ゆい幫你出了小考' : 'ゆい傳來一則訊息'}</T>
+          <T variant="small" numberOfLines={2} style={{ marginTop: 2 }}>{msg.zh || msg.ja}</T>
+        </View>
+      </View>
+      <Button tapId="問ゆい面板・開訊息" size="md" label={msg.kind === 'quiz' ? '打開小考' : '回覆她'}
+        icon={msg.kind === 'quiz' ? 'school' : 'chatbubble'} style={{ marginTop: space.sm }} onPress={openMsg} />
+    </View>
+  ) : undefined;
 
   return (
     <View pointerEvents="box-none" style={{ position: 'absolute', right: FAB_CENTER_RIGHT - COL_W / 2, width: COL_W, bottom, alignItems: 'center' }}>
       <Pressable tapId={msg ? 'ゆい浮標（未讀）' : 'ゆい浮標'} accessibilityRole="button"
-        accessibilityLabel={msg ? `ゆい傳來 1 則訊息：${msg.zh || msg.ja}。點一下回覆` : '跟ゆい聊天'}
+        accessibilityLabel={msg ? `ゆい傳來 1 則訊息：${msg.zh || msg.ja}。點一下打開` : '問ゆい或跟她聊天'}
         onPress={press} hitSlop={6}
         style={({ pressed }) => ({ alignItems: 'center', gap: 4, transform: [{ scale: pressed ? 0.94 : 1 }] })}>
         {/* 陰影下在外層：svg 本身沒有陰影，iOS 會沿著畫出來的形狀描 */}
@@ -140,11 +165,13 @@ export default function YuiFab({ route, onOpen }: { route: string | null; onOpen
           shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 4,
         }}>
           <Text style={{ fontSize: 11, fontWeight: '800', letterSpacing: -0.3, color: msg ? t.primary : t.ink }}>
-            {msg?.kind === 'quiz' ? '打開ゆい的小考' : msg ? '開啟今天的對話' : '跟ゆい聊天'}
+            {msg?.kind === 'quiz' ? 'ゆい的小考' : msg ? 'ゆい的訊息' : '問ゆい・聊天'}
           </Text>
         </View>
 
       </Pressable>
+      <AskYuiSheet visible={sheet} onClose={() => setSheet(false)} navigate={navigate} top={top}
+        onChat={() => onOpen(null)} />
     </View>
   );
 }

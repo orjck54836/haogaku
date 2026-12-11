@@ -6,6 +6,10 @@ import { useTheme, space, radius } from '../theme';
 import { plans, guestLimits, sentencesOf, CHARS_PER_SENTENCE } from '../content/plans';
 import { StackProps } from '../navigation';
 
+/** 和後端一致：functions 的 PRACTICE_SESSIONS_PER_DAY、FREE_OPENINGS。改那邊要一起改這裡 */
+const PRACTICE_CHEAP_SESSIONS = 3;
+const FREE_OPENINGS_SHOWN = 5;
+
 /**
  * 次數的完整規則。
  *
@@ -30,11 +34,15 @@ export default function QuotaScreen({ navigation }: StackProps<'Quota'>) {
       <PageHeader ja="ルール" title="次數怎麼算"
         subtitle="AI 相關的功能有每天的次數限制，其他功能全部免費、沒有限制。下面是完整規則。" />
 
-      <Section icon="remove-circle-outline" tone="wine" title="這三種情況會用掉一次">
-        <Line>跟 AI 教練說一句話，它回你一句，算一次。</Line>
-        <Line>一場會話結束後的分析報告，算一次。</Line>
-        <Line>在單字本自己打一個新的單字或句子，請 AI 補上讀音、意思和例句，算一次。</Line>
-        <Note>一場完整的情境會話大約會用掉 10〜15 次。</Note>
+      {/* 會扣次數的地方全部列在這裡，新增 AI 功能要一起補——漏一種，那一種就是「我沒做什麼怎麼次數變少了」。
+          每個會扣的按鈕旁邊也都掛著 ui/AiCost（用 1 次・今天剩幾次） */}
+      <Section icon="remove-circle-outline" tone="wine" title="這些情況會用掉次數">
+        <Line><B>AI 會話：</B>{'你說一句、對方回你一句，算一次。一場完整的情境會話大約 10〜15 次。'}</Line>
+        <Line><B>會話分析：</B>{'一場會話結束後的分析報告，算一次。'}</Line>
+        <Line><B>課後跟ゆい演一次：</B>{`整場只算一次（每天前 ${PRACTICE_CHEAP_SESSIONS} 場），之後的場次照一般會話算。`}</Line>
+        <Line><B>ゆい的小考：</B>{'按「開始小考」出一份 5 題，算一次。'}</Line>
+        <Line><B>問ゆい：</B>{'答錯時問「為什麼不是這個」、讀物裡請她解說一句、問單字怎麼用、在浮標面板直接打字問，各算一次。和日文無關的問題她不回答，也不扣。'}</Line>
+        <Line><B>自己加單字：</B>{'在單字本打一個新的單字或句子，請 AI 補上讀音、意思和例句，算一次。'}</Line>
       </Section>
 
       <Section icon="document-text-outline" tone="ink" title="分析報告每天另外有份數上限">
@@ -65,8 +73,16 @@ export default function QuotaScreen({ navigation }: StackProps<'Quota'>) {
           已經產生過的內容你想看幾次都可以，只有「產生新的內容」才算。
         </Line>
         <Line>
-          <B>課程、讀物、五十音、單字複習、排行榜、等級、學習紀錄，通通不算。</B>
-          這些功能沒有用到 AI，永遠免費，也沒有任何次數限制。
+          <B>{'別人問過的題目和句子不算。'}</B>
+          {'「問ゆい」也一樣：同一題、同一個答案有人問過，就直接給你，不扣次數。'}
+        </Line>
+        <Line>
+          <B>{'會話一開始她先說的那一句不算。'}</B>
+          {`你還沒開口就扣次數不合理，所以每天前 ${FREE_OPENINGS_SHOWN} 場的開場都不算。`}
+        </Line>
+        <Line>
+          <B>{'課程、讀物、五十音、單字複習、排行榜、等級、學習紀錄，通通不算。'}</B>
+          {'這些功能本身沒有用到 AI，永遠免費，也沒有任何次數限制。只有你按了「問ゆい」那一下才算。'}
         </Line>
       </Section>
 

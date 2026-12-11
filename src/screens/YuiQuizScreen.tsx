@@ -12,6 +12,8 @@ import { quotaUpsell } from '../lib/upsell';
 import { waitQuizPrefetch } from '../lib/quizPrefetch';
 import { quizMaterial, toServerKind, QuizItem, QUIZ_MIN } from '../lib/learner';
 import { QUIZ_XP } from '../lib/rank';
+import AiCost from '../ui/AiCost';
+import { AskYuiChoice } from '../ui/AskYui';
 
 function shuffle<X>(xs: X[]): X[] {
   const a = [...xs];
@@ -54,6 +56,8 @@ export default function YuiQuizScreen({ route, navigation }: StackProps<'YuiQuiz
   }), []);
 
   const [qs, setQs] = useState<Q[] | null>(null);
+  /** 按了「開始」才出題（扣次數）。打開就扣的話，從浮標點進來的人不知道已經用掉一次 */
+  const [started, setStarted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [i, setI] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
@@ -65,6 +69,7 @@ export default function YuiQuizScreen({ route, navigation }: StackProps<'YuiQuiz
   const wroteBack = useRef(new Set<number>());
 
   async function load() {
+    setStarted(true);
     setError(null);
     setQs(null);
     try {
@@ -84,7 +89,6 @@ export default function YuiQuizScreen({ route, navigation }: StackProps<'YuiQuiz
     // 從她的訊息點進來的，訊息就算讀了（跟點進對話一樣）
     if (route.params?.fromInbox) d.clearInbox();
     track('quiz_open', { via, n: material.length });
-    if (material.length >= QUIZ_MIN) void load();
   }, []);
 
   if (material.length < QUIZ_MIN) {
@@ -102,6 +106,18 @@ export default function YuiQuizScreen({ route, navigation }: StackProps<'YuiQuiz
         <YuiSays text={error} />
         <Button tapId="小考・重試" label="再試一次" style={{ marginTop: space.xl }} onPress={load} />
         <Button tapId="小考・返回" label="返回" variant="ghost" style={{ marginTop: space.sm }} onPress={() => navigation.goBack()} />
+      </Screen>
+    );
+  }
+
+  // 開始前先講清楚：用他的紀錄出 5 題、要用 1 次 AI。預先出好的那份（lib/quizPrefetch）不受影響，按下去照樣秒開
+  if (!started) {
+    return (
+      <Screen edges={['bottom']}>
+        <YuiSays text={`我用你的紀錄出了 5 題，要來試試嗎？\n${sourceSummary(material)}`} />
+        <Button tapId="小考・開始" label="開始小考" icon="play" style={{ marginTop: space.xl }} onPress={load} />
+        <View style={{ marginTop: space.xs }}><AiCost center /></View>
+        <Button tapId="小考・先不要" label="先不要" variant="ghost" style={{ marginTop: space.sm }} onPress={() => navigation.goBack()} />
       </Screen>
     );
   }
@@ -241,6 +257,10 @@ export default function YuiQuizScreen({ route, navigation }: StackProps<'YuiQuiz
           <T variant="heading" color={picked === answer ? t.success : t.danger}>{picked === answer ? '答對了' : `正解：${answer}`}</T>
           {q.explain ? <T variant="small" color={t.ink} style={{ marginTop: space.sm, lineHeight: 21 }}>{q.explain}</T> : null}
         </Card>
+        {picked !== answer && picked ? (
+          <AskYuiChoice key={i} level={d.profile.startLevel} source="ゆい的小考" solved={false}
+            input={{ kind: 'choice', line: q.line, lineZh: q.lineZh, question: q.q, answer, pick: picked, explain: q.explain }} />
+        ) : null}
         <Button tapId={i + 1 >= qs.length ? '小考・看結果' : '小考・下一題'} label={i + 1 >= qs.length ? '看結果' : '下一題'}
           style={{ marginTop: space.lg }} onPress={next} />
       </> : null}

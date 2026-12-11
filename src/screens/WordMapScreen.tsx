@@ -16,6 +16,7 @@ import { speakWord, speakJa } from '../lib/speech';
 import { wordMapNote } from '../content/wordMapExamples';
 import { mapDialogue } from '../content/mapDialogues';
 import { track } from '../lib/analytics';
+import { AskYuiWord } from '../ui/AskYui';
 import type { StackProps } from '../navigation';
 
 /**
@@ -197,6 +198,9 @@ export default function WordMapScreen({ route, navigation }: StackProps<'WordMap
               onPress={() => speakWord(word[0], word[1] || undefined)} />
           </View>
           <WordNote mapId={map.id} ja={word[0]} locked={locked} />
+          {/* 用法提醒是寫死的一句；還想知道「和哪個詞容易搞混」就問ゆい。鎖住的預覽詞不給，和用法提醒一致 */}
+          {locked ? null : <AskYuiWord ja={word[0]} kana={word[1] || undefined} zh={word[2]} level={d.profile.startLevel}
+            source={`單字圖鑑・${map.title}`} where="wordmap" />}
           <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: space.md }}>
             <SaveButton ja={word[0]} kana={word[1] || undefined} zh={word[2]} source={`單字圖鑑・${map.title}`} />
           </View>

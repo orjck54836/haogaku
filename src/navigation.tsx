@@ -67,7 +67,8 @@ export type RootStack = {
   EditProfile: undefined;
   /** opener：從ゆい的訊息點進來時，她傳的那句（見 lib/inbox.ts） */
   /** practice：上完主題課跟ゆい演一次（見 lib/practice.ts），帶著那堂課的句子進來 */
-  Chat: { scenarioId: string; lessonId?: string; opener?: { ja: string; zh: string }; practice?: Practice };
+  /** via：opener 不是ゆい的訊息時講從哪來（籤頁 'omikuji'、ゆい解說 'explain'），漏斗才不會把它算成點訊息進來的 */
+  Chat: { scenarioId: string; lessonId?: string; opener?: { ja: string; zh: string }; practice?: Practice; via?: 'omikuji' | 'explain' };
   /** savedAt 有值代表是從歷史點進來看的，不是剛練完——畫面和返回行為都不同 */
   Report: { report: ReportBody; scenarioId: string; lessonId?: string; savedAt?: number };
   Reports: undefined;
@@ -293,7 +294,8 @@ export default function AppNavigator() {
     </NavigationContainer>
     <YuiBanner route={screen} onOpen={m => openYui((n, p) => navRef.current?.navigate(n as any, p as any), m, 'banner')} />
     {/* 沒有未讀就是一般的跟ゆい聊天（固定開場白，有手寫提示） */}
-    <YuiFab route={screen} onOpen={m => openYui((n, p) => navRef.current?.navigate(n as any, p as any), m, 'fab')} />
+    <YuiFab route={screen} onOpen={m => openYui((n, p) => navRef.current?.navigate(n as any, p as any), m, 'fab')}
+      navigate={(n, p) => navRef.current?.navigate(n as any, p as any)} />
     {/* 額度用完的升級引導（lib/upsell.ts）：蓋在會話、小考上面，所以也掛在最外層 */}
     <QuotaUpsell navigate={n => navRef.current?.navigate(n as any)} />
     {/* 商店有新版時提醒去更新（lib/appUpdate.ts）：舊 binary 收不到新 runtime 的 OTA，只能叫他自己更新 */}

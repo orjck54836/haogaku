@@ -180,6 +180,47 @@ const READING_HELP = {
 };
 
 /**
+ * 籤頁抽完「跟ゆい聊這句」的開場白（零成本，寫死）。
+ * 籤每天自動跳出來（lib/dailyOmikuji），是每天最確定會被看到的一頁；
+ * 從那裡接進會話，就不用自己想「要聊什麼」——今天的話題就是剛抽到的那句。
+ * 結尾固定，點開時靠它認出要給哪組回覆提示。
+ */
+const OMIKUJI_TAIL = '最近、そう思ったことある？';
+const OMIKUJI_HELP = {
+  hints: [{ ja: 'はい、あります！', zh: '有，有過！' }, { ja: 'うーん、あまりないです。', zh: '嗯…不太有。' }],
+  frame: { ja: '最近、＿＿をがんばっています。', zh: '最近在努力＿＿。', options: ['日本語', '仕事', '運動'] },
+};
+export function omikujiOpener(luck: string, phrase: { ja: string; zh: string }) {
+  return {
+    ja: `今日のおみくじ、${luck}だったね！「${phrase.ja}」かあ。${OMIKUJI_TAIL}`,
+    zh: `今天的籤是${luck}！「${phrase.ja}」（${phrase.zh}）啊。最近有這種感覺嗎？`,
+  };
+}
+
+/**
+ * ゆい解說看完還是不懂時「跟ゆい聊這題／這句」的開場白（ui/AskYui）。寫死、零成本；
+ * 之後的回覆照一般會話扣。把題目和他選的錯答寫進開場白，AI 接下去才知道在聊哪一題——
+ * 開場白會跟著對話歷史送上去，不用另外傳。
+ */
+const EXPLAIN_TAIL = 'どこがわからなかった？';
+const EXPLAIN_HELP = {
+  hints: [{ ja: '違いがよくわかりません。', zh: '不太懂差在哪裡。' }, { ja: 'いつ使いますか？', zh: '什麼時候用？' }],
+  frame: { ja: '＿＿がよくわかりません。', zh: '不太懂＿＿。', options: ['意味', '使い方', '文法'] },
+};
+export function explainOpener(x: { kind: 'choice'; answer: string; pick: string } | { kind: 'line'; ja: string }
+  | { kind: 'word'; ja: string } | { kind: 'ask'; q: string }) {
+  if (x.kind === 'choice') return { ja: `さっきの問題、「${x.answer}」じゃなくて「${x.pick}」を選んだよね。${EXPLAIN_TAIL}`,
+    zh: `剛剛那題，你選的是「${x.pick}」不是「${x.answer}」對吧。哪裡不懂呢？` };
+  if (x.kind === 'word') return { ja: `「${x.ja}」の使い方、${EXPLAIN_TAIL}`, zh: `「${x.ja}」的用法，哪裡不懂呢？` };
+  // 自由提問多半是中文，開場白不把整句問題塞進日文裡，只在中文那行帶到
+  if (x.kind === 'ask') {
+    const q = x.q.length > 24 ? x.q.slice(0, 24) + '…' : x.q;
+    return { ja: `さっきの質問、${EXPLAIN_TAIL}`, zh: `剛剛問的「${q}」，哪裡還不懂呢？` };
+  }
+  return { ja: `「${x.ja}」、${EXPLAIN_TAIL}`, zh: `「${x.ja}」這句，哪裡不懂呢？` };
+}
+
+/**
  * 那天沒有別的訊息時，ゆい傳的一句問候。依時段挑，週末白天換成週末的話題。
  *
  * ## 為什麼要有這個
@@ -307,6 +348,8 @@ export function yuiDailyFor(now = new Date()): { ja: string; zh: string } {
 export function eventHints(ja: string): Pick<EventLine, 'hints' | 'frame'> | undefined {
   if (ja.endsWith(READING_TAIL)) return READING_HELP;
   if (ja.endsWith(WEEKLY_TAIL)) return WEEKLY_HELP;
+  if (ja.endsWith(OMIKUJI_TAIL)) return OMIKUJI_HELP;
+  if (ja.endsWith(EXPLAIN_TAIL)) return EXPLAIN_HELP;
   return [...Object.values(byCategory), KANA_LINE, STUDY_LINE, ...Object.values(DAILY).flat()].find(l => l.ja === ja);
 }
 

@@ -152,6 +152,30 @@ export const aiQuiz = (level: LevelId, goal: string, material: { kind: string; t
 export const aiExample = (word: string, level: LevelId) =>
   call<ExampleResult>('aiExample', { word, level });
 
+/**
+ * ゆい解說（後端 aiExplain，prompt 在 functions/src/explain.ts）。
+ * choice：課程答錯時「為什麼不是這個？」；line：讀物長按一句「這句什麼意思？」
+ */
+export type ExplainChoiceIn = { kind: 'choice'; line: string; lineZh?: string; question: string; answer: string; pick: string; explain?: string };
+export type ExplainLineIn = { kind: 'line'; ja: string; zh?: string; title?: string; prev?: string };
+export type ExplainChoiceOut = { kind: 'choice'; why: string; rule: string; example: { ja: string; kana: string; zh: string } | null };
+export type ExplainLineOut = { kind: 'line'; kana: string; meaning: string; points: { ja: string; zh: string }[] };
+export type ExplainAskIn = { kind: 'ask'; q: string };
+export type ExplainWordIn = { kind: 'word'; ja: string; kana?: string; zh?: string };
+type Ex = { ja: string; kana: string; zh: string };
+/** offTopic：問了和日文無關的，後端已退額度 */
+export type ExplainAskOut = { kind: 'ask'; answer: string; examples: Ex[]; offTopic?: boolean };
+export type ExplainWordOut = { kind: 'word'; usage: string; confuse: { ja: string; zh: string }[]; examples: Ex[] };
+type ExplainMeta = { remaining?: number; cached: boolean };
+
+export function aiExplain(x: ExplainChoiceIn, level: LevelId): Promise<ExplainChoiceOut & ExplainMeta>;
+export function aiExplain(x: ExplainLineIn, level: LevelId): Promise<ExplainLineOut & ExplainMeta>;
+export function aiExplain(x: ExplainAskIn, level: LevelId): Promise<ExplainAskOut & ExplainMeta>;
+export function aiExplain(x: ExplainWordIn, level: LevelId): Promise<ExplainWordOut & ExplainMeta>;
+export function aiExplain(x: ExplainChoiceIn | ExplainLineIn | ExplainAskIn | ExplainWordIn, level: LevelId) {
+  return call<any>('aiExplain', { ...x, level });
+}
+
 // ---------- AI 主題課程 ----------
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Step, GenKind } from '../content/types';

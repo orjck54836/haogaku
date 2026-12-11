@@ -29,6 +29,7 @@ import { track } from '../lib/analytics';
 import LessonFeedback from '../ui/LessonFeedback';
 import CultureTip from '../ui/CultureTip';
 import { canPractice, practicePhrases } from '../lib/practice';
+import { AskYuiChoice } from '../ui/AskYui';
 
 /** 外層：AI 主題課先載入內容 */
 export default function LessonScreen(props: StackProps<'Lesson'>) {
@@ -432,6 +433,13 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
                 <Ionicons name="information-circle-outline" size={18} color={t.danger} />
                 <T variant="small" color={t.danger} style={{ flex: 1 }}>{hint}</T>
               </View>
+            ) : null}
+            {/* 選錯過就能問ゆい「為什麼不是這個」：答對之後也留著，揭曉時最想知道剛剛那個哪裡不對。
+                五十音課不給：「為什麼不是 さ」沒有可以講的道理 */}
+            {wrong.length && lesson.kind !== 'kana' ? (
+              <AskYuiChoice key={`${step}-${wrong[wrong.length - 1]}`} level={d.profile.startLevel} source={lesson.title} solved={solved}
+                input={{ kind: 'choice', line: s.line, lineZh: s.lineZh, question: s.question,
+                  answer: s.options[s.answer]?.text ?? '', pick: s.options[wrong[wrong.length - 1]]?.text ?? '', explain: s.explain }} />
             ) : null}
           </View>
         )}

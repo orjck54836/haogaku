@@ -19,6 +19,8 @@ import { wordStates } from '../lib/mastery';
 import FollowInvite from '../ui/FollowInvite';
 import { speakJa, speakWord, stopSpeech } from '../lib/speech';
 import { StackProps } from '../navigation';
+import { AskYuiLine } from '../ui/AskYui';
+import type { ExplainLineIn } from '../lib/ai';
 
 /**
  * 讀物的閱讀畫面。
@@ -45,6 +47,12 @@ export default function ReadingScreen({ route, navigation }: StackProps<'Reading
   const [speaking, setSpeaking] = useState<number | null>(null);
   /** 點開的詞。帶行索引是因為同一個詞可能出現在好幾行，只有被點的那一個該亮起來 */
   const [picked, setPicked] = useState<{ i: number; word: ReadingWord } | null>(null);
+  /** 長按（或點「問ゆい」）的那一句，交給ゆい解說（ui/AskYui）。null 是關著 */
+  const [asking, setAsking] = useState<ExplainLineIn | null>(null);
+  const askLine = (i: number) => {
+    setPicked(null);
+    setAsking({ kind: 'line', ja: r.lines[i].ja, zh: r.lines[i].zh, title: r.title, prev: r.lines[i - 1]?.ja ?? '' });
+  };
   /**
    * 詞的點擊要吃掉整行的播放。
    *
@@ -210,6 +218,7 @@ export default function ReadingScreen({ route, navigation }: StackProps<'Reading
                 <Pressable tapId="播放這一行" key={i} accessibilityRole="button" accessibilityLabel={`播放：${l.ja}`}
                   onLayout={e => { lineY.current[i] = e.nativeEvent.layout.y; }}
                   onPress={() => say(i, speechTextFor(r.id, i, l.ja))}
+                  onLongPress={() => askLine(i)}
                   style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
                   <View style={{ flexDirection: 'row', gap: space.sm }}>
                     {/* 一行只有一個 <T>：拆成多個會在全形句號後面留下換行變成的半形空格 */}
@@ -238,14 +247,24 @@ export default function ReadingScreen({ route, navigation }: StackProps<'Reading
                     <Ionicons name="volume-high-outline" size={16} color={speaking === i ? t.primary : t.faint}
                       style={{ marginTop: 9 }} />
                   </View>
-                  {shown ? (
-                    <T variant="small" color={t.sub} style={{ marginTop: 2 }}>{l.zh}</T>
-                  ) : (
-                    <Pressable accessibilityRole="button" accessibilityLabel="看這一行的中譯" hitSlop={6}
-                      onPress={() => setOpen(o => ({ ...o, [i]: true }))}>
-                      <T variant="caption" color={t.faint} style={{ marginTop: 2 }}>看中譯</T>
+                  {/* 中譯和「問ゆい」同一列：看了翻譯還是不懂為什麼這樣說的人，下一步就在旁邊。
+                      長按整行也能問，但長按沒人會自己發現，所以每行都留一個看得到的字 */}
+                  <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.md, marginTop: 2 }}>
+                    {shown ? (
+                      <T variant="small" color={t.sub} style={{ flex: 1 }}>{l.zh}</T>
+                    ) : (
+                      <View style={{ flex: 1, alignItems: 'flex-start' }}>
+                        <Pressable accessibilityRole="button" accessibilityLabel="看這一行的中譯" hitSlop={6}
+                          onPress={() => setOpen(o => ({ ...o, [i]: true }))}>
+                          <T variant="caption" color={t.faint}>看中譯</T>
+                        </Pressable>
+                      </View>
+                    )}
+                    <Pressable tapId="讀物・問ゆい" accessibilityRole="button" accessibilityLabel="請ゆい解說這一行" hitSlop={6}
+                      onPress={() => askLine(i)}>
+                      <T variant="caption" color={t.primary} style={{ fontWeight: '700' }}>問ゆい</T>
                     </Pressable>
-                  )}
+                  </View>
                 </Pressable>
               );
             })}
@@ -343,6 +362,7 @@ export default function ReadingScreen({ route, navigation }: StackProps<'Reading
           </Card>
         </View>
       ) : null}
+      <AskYuiLine line={asking} level={d.profile.startLevel} source={`讀物・${r.titleZh}`} onClose={() => setAsking(null)} />
     </SafeAreaView>
   );
 }

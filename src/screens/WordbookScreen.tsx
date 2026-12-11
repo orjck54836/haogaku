@@ -12,6 +12,8 @@ import { useData, REVIEW_BATCH } from '../state/data';
 import { MASTERED_BOX } from '../lib/mastery';
 import { speakJa, speakWord } from '../lib/speech';
 import { aiExample } from '../lib/ai';
+import AiCost from '../ui/AiCost';
+import { AskYuiWord } from '../ui/AskYui';
 import { quotaUpsell } from '../lib/upsell';
 import { RootStack } from '../navigation';
 
@@ -174,6 +176,8 @@ export default function WordbookScreen() {
           <T variant="caption" color={t.faint} style={{ marginTop: space.sm, lineHeight: 18 }}>
             {'AI 會補上讀音、中文意思和一句例句。打中文會換成對應的日文說法。'}
           </T>
+          {/* 按星星之前就看得到要用次數：別人查過的字不扣、查不到的會退，這兩件事寫在「次數怎麼算」 */}
+          <View style={{ marginTop: 4 }}><AiCost /></View>
         </Card>
 
         {d.words.length === 0 ? (
@@ -216,18 +220,19 @@ export default function WordbookScreen() {
                   </Pressable>
 
                   {/* 例句的開關和列表都在 Pressable 外面：
-                      包在裡面的話點例句會連帶觸發整列的「播放單字」 */}
-                  {w.examples?.length ? (
+                      包在裡面的話點例句會連帶觸發整列的「播放單字」。
+                      每個詞都展得開：沒有例句的詞展開後至少有「問ゆい：怎麼用？」（ゆい是隨時可以問的小幫手） */}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.lg }}>
                     <Pressable tapId="展開例句" accessibilityRole="button" onPress={() => setOpen(open === w.ja ? null : w.ja)}
                       style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 4,
                         paddingBottom: space.md, opacity: pressed ? 0.6 : 1 })}>
                       {/* 只有一句時數字沒有資訊，寫出來反而像在強調「只有一句」 */}
                       <T variant="caption" color={t.primary}>
-                        {open === w.ja ? '收起例句' : w.examples.length > 1 ? `例句 ${w.examples.length}` : '例句'}
+                        {open === w.ja ? '收起' : w.examples?.length ? `${w.examples.length > 1 ? `例句 ${w.examples.length}` : '例句'}・問ゆい` : '問ゆい怎麼用'}
                       </T>
                       <Ionicons name={open === w.ja ? 'chevron-up' : 'chevron-down'} size={12} color={t.primary} />
                     </Pressable>
-                  ) : w.source === '自己新增' ? (
+                  {w.examples?.length ? null : w.source === '自己新增' ? (
                     busy === w.ja
                       ? <View style={{ flexDirection: 'row', paddingBottom: space.md }}><ActivityIndicator size="small" color={t.primary} /></View>
                       : <Pressable tapId="重試例句" accessibilityRole="button" onPress={() => retry(w.ja)}
@@ -237,10 +242,11 @@ export default function WordbookScreen() {
                           <T variant="caption" color={t.primary}>產生例句</T>
                         </Pressable>
                   ) : null}
+                  </View>
 
-                  {open === w.ja && w.examples?.length ? (
+                  {open === w.ja ? (
                     <View style={{ paddingBottom: space.md, gap: space.md }}>
-                      {w.examples.map((ex, j) => (
+                      {(w.examples ?? []).map((ex, j) => (
                         <Pressable tapId="播放例句" key={j} accessibilityRole="button" accessibilityLabel={`播放例句 ${ex.ja}`}
                           onPress={() => speakJa(ex.ja)}
                           style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'flex-start',
@@ -254,6 +260,7 @@ export default function WordbookScreen() {
                           <Ionicons name="volume-medium-outline" size={16} color={t.faint} style={{ marginTop: 4 }} />
                         </Pressable>
                       ))}
+                      <AskYuiWord key={w.ja} ja={w.ja} kana={w.kana} zh={w.zh} level={d.profile.startLevel} source={w.source} where="wordbook" />
                     </View>
                   ) : null}
                 </View>
