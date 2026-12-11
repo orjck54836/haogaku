@@ -30,6 +30,12 @@ type Bubble =
   | { id: string; from: 'me'; text: string; correction?: ChatReply['correction']; praise?: string; first?: boolean };
 
 const MAX_TURNS = 12;
+/**
+ * 一般會話聊到這裡就主動問要不要看分析。後台 12/11：「返回」被按 99 次、「結束並分析」只有 34 次——
+ * 大部分人聊到一半直接走掉，從沒看過分析，而「她記得你的老毛病」是在分析頁才看得到。
+ * 不知道要聊多久的人也撐不下去；看得到「再 2 句」比較會說完。上限仍是 MAX_TURNS，想聊的人照聊
+ */
+const SOFT_TURNS = 6;
 
 /**
  * 沒有假名就當成他用中文說的。
@@ -129,6 +135,14 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
   const [reporting, setReporting] = useState(false);
   const [missionDone, setMissionDone] = useState(false);
   const [showZh, setShowZh] = useState<Record<string, boolean>>({});
+  /**
+   * 初級預設攤開翻譯。會話頁點最多的按鈕是「看翻譯」（12/11 後台 210 次，比送出還多）：
+   * 初學者每句都要點一次，等於每句都被提醒「你看不懂」，而看不懂是不敢回的主因。
+   * 進階照舊收著——看得懂的人不需要中文擋在日文下面
+   */
+  const zhByDefault = level === 'L2';
+  /** 主動收尾卡按了「繼續聊」就不再出現 */
+  const [wrapDismissed, setWrapDismissed] = useState(false);
   const list = useRef<FlatList<Bubble>>(null);
   const [listening, setListening] = useState(false);
   const stopRef = useRef<(() => void) | null>(null);
@@ -167,6 +181,8 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
   const userTurns = history.filter(m => m.role === 'user').length;
   /** 課後練習演滿了：輸入收起來，換成「看分析」那張收尾卡 */
   const practiceDone = !!practice && userTurns >= PRACTICE_TURNS;
+  const wrapOffer = !practice && userTurns >= SOFT_TURNS && !wrapDismissed;
+  useEffect(() => { if (wrapOffer) track('chat_wrap_shown', { scenario: scenario.id }); }, [wrapOffer]);
   /**
    * 演滿就記進度（單元進度條的「實戰」那格打勾），不等按分析：訪客沒有分析額度，
    * 而且「演完」是他自己做到的，跟有沒有看分析無關。結束並分析時說了兩句以上也算（見 finish）
@@ -266,7 +282,9 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
   async function openWithAI() {
     setBusy(true);
     try {
+      const t0 = Date.now();
       const r = await aiChatReply(scenario, level, [], learner, practiceId);
+      trackWait(0, t0);
       d.setAiRemaining(r.remaining);
       const msgs: ChatMsg[] = [{ role: 'assistant', content: r.reply }];
       setHistory(msgs);
@@ -322,6 +340,14 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
     });
   });
 
+  /**
+   * 回覆等了多久（只記成功的）。不知道「慢」是不是讓人不想講下去的原因：
+   * 中位數超過 3 秒的話，下一步該處理速度而不是介面。第 0 句是開場（常是冷啟動），分開看
+   */
+  function trackWait(turn: number, t0: number) {
+    track('chat_reply_wait', { scenario: scenario.id, turn, ms: Date.now() - t0, practice: !!practice });
+  }
+
   async function send(text: string) {
     const msg = text.trim();
     if (!msg || busy || history.length === 0) return;
@@ -339,7 +365,9 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
     if (userTurns === 0) track('chat_first_send', { scenario: scenario.id, inbox: !!opener, practice: !!practice });
     if (userTurns === 0 && hasKana(msg)) setCheer(n => n + 1);
     try {
+      const t0 = Date.now();
       const r = await aiChatReply(scenario, level, nextHistory, learner, practiceId);
+      trackWait(userTurns + 1, t0);
       d.setAiRemaining(r.remaining);
       const aiId = `ai-${Date.now()}`;
       const withReply: ChatMsg[] = [...nextHistory, { role: 'assistant', content: r.reply }];
@@ -461,7 +489,7 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
 
   const renderItem = ({ item }: { item: Bubble }) => {
     if (item.from === 'ai') {
-      const open = showZh[item.id];
+      const open = showZh[item.id] ?? zhByDefault;
       return (
         <View style={{ alignSelf: 'flex-start', maxWidth: '86%', marginBottom: space.md }}>
           <View style={{ backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: radius.lg, borderTopLeftRadius: 6, padding: space.md }}>
@@ -599,6 +627,8 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
           ListHeaderComponent={missionCard}
           keyboardShouldPersistTaps="handled"
           onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}
+          // 提示列晚一步才出現、把清單往上壓：內容沒變所以上面那行不會觸發，收尾卡會被擋在提示列後面
+          onLayout={() => list.current?.scrollToEnd({ animated: true })}
           // 「對方正在回覆」改由上方的頭像歪頭＋「…」講，這裡不再放一份
           ListFooterComponent={practiceDone && !busy ? (
             <View style={{ backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: radius.xl, padding: space.lg, gap: space.sm, alignItems: 'center' }}>
@@ -607,6 +637,18 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
               <Pressable tapId="練習・看分析" accessibilityRole="button" onPress={finish} disabled={reporting}
                 style={({ pressed }) => ({ marginTop: space.xs, backgroundColor: t.shell, borderRadius: radius.pill, paddingHorizontal: space.xl, paddingVertical: 12, opacity: pressed || reporting ? 0.7 : 1 })}>
                 {reporting ? <ActivityIndicator color="#FFFFFF" /> : <T style={{ fontWeight: '800' }} color="#FFFFFF">{'看ゆい的分析'}</T>}
+              </Pressable>
+            </View>
+          ) : wrapOffer && !busy ? (
+            <View style={{ backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: radius.xl, padding: space.lg, gap: space.sm, alignItems: 'center' }}>
+              <T style={{ fontSize: 18, fontWeight: '800', letterSpacing: -0.3 }}>{`聊了 ${userTurns} 句，很棒！`}</T>
+              <T variant="small" color={t.sub} style={{ textAlign: 'center', lineHeight: 20 }}>{'看看這場哪裡很自然、哪裡可以更好，還會記下你常卡的地方，下次的對話會用上'}</T>
+              <Pressable tapId="會話・看分析" accessibilityRole="button" onPress={finish} disabled={reporting}
+                style={({ pressed }) => ({ marginTop: space.xs, backgroundColor: t.shell, borderRadius: radius.pill, paddingHorizontal: space.xl, paddingVertical: 12, opacity: pressed || reporting ? 0.7 : 1 })}>
+                {reporting ? <ActivityIndicator color="#FFFFFF" /> : <T style={{ fontWeight: '800' }} color="#FFFFFF">{'看這場的分析'}</T>}
+              </Pressable>
+              <Pressable tapId="會話・繼續聊" accessibilityRole="button" onPress={() => setWrapDismissed(true)} hitSlop={8}>
+                <T variant="small" color={t.sub} style={{ fontWeight: '700' }}>{'再聊一下'}</T>
               </Pressable>
             </View>
           ) : nudge && !busy ? (
@@ -692,6 +734,8 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
             style={{ flexGrow: 0, flexShrink: 0 }}
             contentContainerStyle={{ paddingHorizontal: space.lg, gap: space.sm, paddingBottom: space.sm, alignItems: 'center' }}>
             {missionDone ? <Pill icon="checkmark-circle" label="任務完成" color={t.success} bg={t.successSoft} /> : null}
+            {!practice && userTurns > 0 && userTurns < SOFT_TURNS
+              ? <Pill icon="flag-outline" label={`再 ${SOFT_TURNS - userTurns} 句看分析`} color={t.sub} bg={t.surface2} /> : null}
             <Pill icon="bulb-outline" label="照著說" color={t.sub} bg={t.surface2} />
             {hints.map(h => (
               <Pressable tapId="提示句" key={h.ja} accessibilityRole="button" onPress={() => setInput(h.ja)}
