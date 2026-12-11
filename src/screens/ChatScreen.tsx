@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { T, Pill } from '../ui';
 import SaveButton from '../ui/SaveButton';
-import { useTheme, space, radius } from '../theme';
+import { useTheme, space, radius, shadows, fonts } from '../theme';
 import { useData, goalLabel } from '../state/data';
 import { scenarioById } from '../content/scenarios';
 import { aiChatReply, aiCoach, aiReport, warmChat, ChatMsg, ChatReply } from '../lib/ai';
@@ -534,34 +534,34 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
         {/* 沒有假名就不顯示稱讚：實測打英文時模型會去稱讚一句「他沒說過的日文」（它自己翻出來的那句），
             那是假的鼓勵。這種情況下面的「日文可以這樣說」就是給他的回應 */}
         {!zh && (item.praise || item.first) ? (
-          <View style={{ backgroundColor: t.successSoft, borderRadius: radius.md, padding: space.md, marginTop: 6 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <Ionicons name={item.first ? 'trophy' : 'thumbs-up'} size={14} color={t.success} />
-              <T variant="caption" color={t.success} style={{ fontWeight: '800' }}>{item.first ? '第一句說出口了！' : '這裡很棒'}</T>
+          // ゆい蓋的章：日本老師改作業會蓋「よくできました」的印，比「淺綠框＋獎盃圖示」更像這個 App 自己的東西。
+          // 章壓在卡片左上角，卡片本身照設計規則白底、大圓角、靠陰影浮起來
+          <View style={{ marginTop: space.md, marginLeft: space.lg }}>
+            <View style={{ backgroundColor: t.surface, borderRadius: radius.lg, ...shadows.sm,
+              paddingVertical: space.md, paddingRight: space.md, paddingLeft: 40 }}>
+              <T color={t.ink} style={{ fontSize: 14, fontWeight: '800', letterSpacing: -0.3 }}>{item.first ? '第一句說出口了' : '這裡說得很好'}</T>
+              {item.praise ? <T variant="small" color={t.sub} style={{ marginTop: 3, lineHeight: 19 }}>{item.praise}</T> : null}
             </View>
-            {item.praise ? <T variant="small" style={{ marginTop: 4, lineHeight: 19 }}>{item.praise}</T> : null}
+            <Hanko kanji={item.first ? '初' : '良'} />
           </View>
         ) : null}
         {item.correction ? (
-          <View style={{ backgroundColor: t.warningSoft, borderRadius: radius.md, padding: space.md, marginTop: 6 }}>
+          <View style={{ backgroundColor: t.surface, borderRadius: radius.lg, ...shadows.sm, padding: space.md, marginTop: space.sm, marginLeft: space.lg }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                <Ionicons name={zh ? 'language' : 'sparkles'} size={14} color={t.warning} />
-                {/* 不寫「錯誤」「糾正」：初學者看到的是「也可以這樣說」，不是被扣分 */}
-                <T variant="caption" color={t.warning}>{zh ? '日文可以這樣說' : '也可以這樣說'}</T>
-              </View>
+              {/* 不寫「錯誤」「糾正」：初學者看到的是「也可以這樣說」，不是被扣分 */}
+              <T variant="caption" color={t.sub} style={{ fontWeight: '700' }}>{zh ? '日文可以這樣說' : '也可以這樣說'}</T>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
                 {/* 讓他聽一次再跟著念：用中文回答的人最需要的就是「這句日文聽起來怎樣」 */}
                 <Pressable tapId="聽更自然的說法" accessibilityRole="button" accessibilityLabel="播放這句"
                   onPress={() => play(fixId, item.correction!.corrected)} hitSlop={8}
                   style={{ width: 20, height: 20, alignItems: 'center', justifyContent: 'center' }}>
-                  {loadingVoice === fixId ? <ActivityIndicator size="small" color={t.warning} />
-                    : <Ionicons name="volume-high-outline" size={18} color={t.warning} />}
+                  {loadingVoice === fixId ? <ActivityIndicator size="small" color={t.primary} />
+                    : <Ionicons name="volume-high-outline" size={18} color={t.primary} />}
                 </Pressable>
-                <SaveButton ja={item.correction.corrected} zh={item.correction.explanation} source={`AI 糾正：${scenario.title}`} compact color={t.warning} />
+                <SaveButton ja={item.correction.corrected} zh={item.correction.explanation} source={`AI 糾正：${scenario.title}`} compact />
               </View>
             </View>
-            <T style={{ fontWeight: '700', marginTop: 4 }}>{item.correction.corrected}</T>
+            <T color={t.ink} style={{ fontFamily: fonts.serifMedium, fontSize: 17, lineHeight: 26, marginTop: 4 }}>{item.correction.corrected}</T>
             <T variant="small" color={t.sub} style={{ marginTop: 4, lineHeight: 19 }}>{item.correction.explanation}</T>
           </View>
         ) : null}
@@ -659,11 +659,11 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
               </Pressable>
             </View>
           ) : nudge && !busy ? (
-            <View style={{ alignSelf: 'center', maxWidth: '92%', backgroundColor: t.surface2, borderRadius: radius.lg, padding: space.md, flexDirection: 'row', gap: space.sm }}>
-              <Ionicons name="leaf-outline" size={16} color={t.sub} style={{ marginTop: 1 }} />
-              <View style={{ flex: 1 }}>
-                <T variant="small" style={{ fontWeight: '700' }}>{'慢慢來，說錯也沒關係'}</T>
-                <T variant="caption" color={t.sub} style={{ marginTop: 2, lineHeight: 18 }}>
+            // 不包框、不掛圖示：一句輕聲的話，置中放在對話裡，像對方在旁邊小聲說
+            <View style={{ alignSelf: 'center', maxWidth: '86%', paddingVertical: space.sm, alignItems: 'center' }}>
+              <View>
+                <T variant="small" color={t.ink} style={{ fontWeight: '700', textAlign: 'center' }}>{'慢慢來，說錯也沒關係'}</T>
+                <T variant="caption" color={t.sub} style={{ marginTop: 2, lineHeight: 18, textAlign: 'center' }}>
                   {/* 只在下面真的有東西時才叫他點：沒提示還說「點下面的句子」，他會以為畫面壞了 */}
                   {frame ? '試試下面的填空句，只要選一個詞就好。打中文也可以喔'
                     : hints.length ? '點下面的句子就能直接用。不會的話打中文也可以喔'
@@ -686,28 +686,40 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
           <View style={{ marginHorizontal: space.lg, marginBottom: space.sm }}>
             <Pressable tapId="填空句型" accessibilityRole="button" accessibilityLabel="填空句型"
               onPress={() => { setFrameOpen(o => !o); if (!frameOpen) track('chat_frame_open', { scenario: scenario.id }); }}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: t.primarySoft,
-                borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 8 }}>
-              <T variant="caption" color={t.primary} style={{ fontWeight: '800' }}>填空</T>
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: t.surface,
+                borderRadius: radius.lg, ...shadows.sm, paddingHorizontal: space.md, paddingVertical: space.sm + 2, opacity: pressed ? 0.85 : 1 })}>
               <View style={{ flex: 1 }}>
-                <T variant="small" style={{ fontWeight: '600', lineHeight: 20 }} numberOfLines={1}>{frame.ja}</T>
-                <T variant="caption" color={t.faint} style={{ lineHeight: 17 }} numberOfLines={1}>{frame.zh}</T>
+                {/* 空格畫成一個虛線框：一看就知道「這裡放一個詞」，不用另外掛「填空」的標籤 */}
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
+                  {frame.ja.split('＿＿').map((part, i, arr) => (
+                    <View key={i} style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      {part ? <T color={t.ink} style={{ fontFamily: fonts.serifMedium, fontSize: 16, lineHeight: 24 }}>{part}</T> : null}
+                      {i < arr.length - 1 ? (
+                        <View style={{ width: 52, height: 24, marginHorizontal: 4, borderRadius: radius.pill,
+                          borderWidth: 1.5, borderStyle: 'dashed', borderColor: t.primary, backgroundColor: t.primarySoft }} />
+                      ) : null}
+                    </View>
+                  ))}
+                </View>
+                <T variant="caption" color={t.faint} style={{ marginTop: 2, lineHeight: 17 }} numberOfLines={1}>{frame.zh}</T>
               </View>
-              <Ionicons name={frameOpen ? 'chevron-down' : 'chevron-forward'} size={16} color={t.primary} />
+              <View style={{ backgroundColor: frameOpen ? t.surface2 : t.primary, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6 }}>
+                <T variant="caption" color={frameOpen ? t.sub : t.onPrimary} style={{ fontWeight: '800' }}>{frameOpen ? '收起' : '選詞'}</T>
+              </View>
             </Pressable>
             {frameOpen ? (
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm }}>
                 {frame.options.map(o => (
                   <Pressable tapId="填空選項" key={o} accessibilityRole="button"
                     onPress={() => { setInput(frame.ja.replace('＿＿', o)); setFrameOpen(false); track('chat_frame_use', { scenario: scenario.id }); }}
-                    style={{ backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6 }}>
-                    <T variant="small" style={{ fontWeight: '600' }}>{o}</T>
+                    style={{ backgroundColor: t.surface, ...shadows.sm, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 7 }}>
+                    <T color={t.ink} style={{ fontFamily: fonts.serifMedium, fontSize: 15 }}>{o}</T>
                   </Pressable>
                 ))}
                 {/* 選項裡沒有他要的：把句型放進輸入框讓他自己改那一格 */}
                 <Pressable tapId="填空自己填" accessibilityRole="button"
                   onPress={() => { setInput(frame.ja.replace('＿＿', '')); setFrameOpen(false); }}
-                  style={{ borderWidth: 1, borderColor: t.primary, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6 }}>
+                  style={{ backgroundColor: t.surface2, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 7 }}>
                   <T variant="small" color={t.primary} style={{ fontWeight: '700' }}>自己填</T>
                 </Pressable>
               </View>
@@ -782,5 +794,21 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
         </View>}
       </KeyboardAvoidingView>
     </SafeAreaView>
+  );
+}
+
+/**
+ * ゆい蓋的章（稱讚卡左上角）。朱紅圓框、明體一個字、微微歪一點：
+ * 蓋得太正看起來像圖示，歪一點才像手蓋上去的。
+ */
+function Hanko({ kanji }: { kanji: string }) {
+  const t = useTheme();
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', left: -12, top: -12, width: 44, height: 44, borderRadius: 22,
+      borderWidth: 2.5, borderColor: t.primary, backgroundColor: t.surface, alignItems: 'center', justifyContent: 'center',
+      transform: [{ rotate: '-12deg' }] }}>
+      <View style={{ position: 'absolute', top: 3, left: 3, right: 3, bottom: 3, borderRadius: 19, borderWidth: 1, borderColor: t.primary, opacity: 0.5 }} />
+      <T style={{ fontFamily: fonts.serif, fontSize: 21, lineHeight: 26 }} color={t.primary}>{kanji}</T>
+    </View>
   );
 }
