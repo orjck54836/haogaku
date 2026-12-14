@@ -763,6 +763,18 @@ AI 功能不只有「你一句我一句」的口說。通用 AI 比不過我們�
 - 排行榜的 `streak` 用 `liveStreak()`，存著的 `progress.streak` 斷了不會自己歸零。
 - 漏斗：`checkin`（帶 `luck`）、`streak_day`、`streak_freeze_earned`、`streak_freeze_used`。
 
+## 學習路線（章節）
+
+`src/content/routes.ts`（路線資料、排法理由在檔頭）＋ `curriculum.ts` 的 `routeProgress`／`chapterOfTopic`／`chapterJustDone`。
+原本挑課照分類順序，選旅行的人會連續十幾堂都在吃東西，大家只上首頁推的那一個主題（12/15：便利商店 71 人、餐廳 28、其他個位數）。
+現在**旅行目標**照 21 章的旅程走（落地 → 吃 → 開口 → 購物 → 走遠 → 交朋友…，第 16 章起是進階主題），一章 4〜5 個主題。
+
+- `recommendedTopics`（也就是 `nextLesson`）有路線就照路線，沒有的目標照舊用 `goalCats`。**留學、日商、興趣三條還沒排**，排好補進 `routes` 就自動生效。
+- 露出點：首頁「下一站」標題下一行「第 N 章・章名 done/total」、主題頁頂端 `ui/RouteCard.tsx`（現在這章的主題＋展開全部章節）、課程完成頁走完一章時的墨色卡（只在跨過那一刻出現）。
+- 一個主題三堂都上完才算走過。章的編號是畫面上的身分，存資料用主題 id。
+- 改路線或加主題後跑 `npx tsx scripts/check-routes.ts`（每個主題剛好一次、初級進階不混在同一章）。第 1 章第一個主題（便利商店）不要動：第一堂課是調過的。
+- 漏斗：`route_chapter_done {chapter, goal}`、`route_all_open`；點擊「旅程・主題」「旅程・章節」。
+
 ## 明天的課
 
 課程完成頁底部預告「明天接著上「便利商店・道地說法」」，隔天第一則提醒點名那一堂，點通知直接進課

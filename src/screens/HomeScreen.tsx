@@ -16,7 +16,7 @@ import { RankStrip } from '../ui/RankCard';
 import { photoFor } from '../ui/images';
 import { useTheme, space, radius, fonts } from '../theme';
 import { useData, REVIEW_BATCH } from '../state/data';
-import { nextLesson, lessonRef, recommendedTopics, topicProgress, collectionOf, collectionMeta } from '../content/curriculum';
+import { nextLesson, lessonRef, recommendedTopics, topicProgress, collectionOf, collectionMeta, chapterOfTopic } from '../content/curriculum';
 import { categories } from '../content/topics';
 import { slang, todaySlangIndex } from '../content/slang';
 import { readings, todayReadingIndex, readingLessonId, genreLabels } from '../content/readings';
@@ -73,6 +73,8 @@ export default function HomeScreen() {
   const cat = next.topic ? categories.find(c => c.id === next.topic!.cat)?.title
     : coll ? collectionMeta[coll].title : '基礎';
   const tp = topicProgress(next.topic?.id ?? coll ?? 'basics', progress.completed);
+  // 下一堂落在路線的第幾章（只有有路線的目標才有）：講「走到哪」，不只講「下一堂是什麼」
+  const chapter = chapterOfTopic(profile.goal, next.topic?.id, progress.completed);
   const goTab = (screen: string) => (nav as any).navigate('Tabs', { screen });
   const yui = useYuiInbox();
   const jlptFresh = [...jlptPoints, ...jlptQuestions].some(x => isNewJlpt(x.added, today()));
@@ -198,6 +200,11 @@ export default function HomeScreen() {
               <T variant="title" color="#FFFFFF" style={{ marginTop: 2 }} numberOfLines={1}>
                 {resumeRef ? '上次的課程' : '下一站'}
               </T>
+              {chapter ? (
+                <T variant="caption" color="rgba(255,255,255,0.85)" style={{ marginTop: space.xs, fontWeight: '700' }} numberOfLines={1}>
+                  {`第 ${chapter.n} 章・${chapter.title}　${chapter.done}/${chapter.total}`}
+                </T>
+              ) : null}
             </View>
             <RoundButton tapId="下一站" icon="arrow-forward" accessibilityLabel={resumeRef ? '繼續學習' : '開始這一課'} onPress={open} />
           </View>

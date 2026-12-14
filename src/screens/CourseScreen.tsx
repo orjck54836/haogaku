@@ -9,6 +9,7 @@ import { topicPhotos } from '../ui/images';
 import CategoryChips, { CatFilter } from '../ui/CategoryChips';
 import LevelTabs from '../ui/LevelTabs';
 import TopicCard from '../ui/TopicCard';
+import RouteCard from '../ui/RouteCard';
 import { PageHeader } from '../ui/brand';
 import { useTheme, space, radius, shadows } from '../theme';
 import { useData } from '../state/data';
@@ -113,6 +114,9 @@ export default function CourseScreen() {
           <Ionicons name="chevron-forward" size={14} color={t.sub} />
         </Pressable>
       </View>
+
+      {/* 依目標排好的路線：先上哪個、走到哪裡（理由見 ui/RouteCard.tsx） */}
+      <RouteCard />
 
       {/* 語言基礎：橫向輪播，第二張露半邊 */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -space.xl, marginTop: space.xl }}

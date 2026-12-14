@@ -9,6 +9,7 @@ import { casualUnits, CASUAL_ID } from './casualSpeech';
 import { kanjiTrapUnits, KANJI_TRAPS_ID } from './kanjiTraps';
 import { topics, Topic, CategoryId, categories } from './topics';
 import type { Goal } from '../state/data';
+import { routeFor, Chapter } from './routes';
 
 export const levelLabels: Record<LevelId, string> = {
   L2: '初級（N5〜N4）', L3: '進階（N3〜N2）',
@@ -234,8 +235,12 @@ const goalCats: Record<Goal, CategoryId[]> = {
 export const fitsLevel = (t: Topic, level: LevelId) => !t.minLevel || levelIndex(t.minLevel) <= levelIndex(level);
 
 export function recommendedTopics(goal: Goal, level: LevelId, completed: string[], n = 6): Topic[] {
+  // 有路線的目標照路線走（理由見 routes.ts），其他的照分類順序
+  const route = routeFor(goal);
   const order = goalCats[goal] ?? categories.map(c => c.id);
-  const sorted = order.flatMap(c => topics.filter(t => t.cat === c));
+  const sorted = route
+    ? route.flatMap(c => c.topics).map(id => topics.find(t => t.id === id)).filter((t): t is Topic => !!t)
+    : order.flatMap(c => topics.filter(t => t.cat === c));
   const open = sorted.filter(t => topicProgress(t.id, completed).done < 3);
   return [...open.filter(t => fitsLevel(t, level)), ...open.filter(t => !fitsLevel(t, level))].slice(0, n);
 }
@@ -261,4 +266,55 @@ export function nextLesson(completed: string[], goal: Goal, level: LevelId): Les
     ?? allLessons.find(r => !completed.includes(r.lesson.id) && collectionFitsLevel(r.lesson.id, level))
     ?? allLessons.find(r => !completed.includes(r.lesson.id))
     ?? allLessons[0];
+}
+
+
+// ---------- 學習路線的章節 ----------
+
+/** 一個主題三堂都上完才算走過（和 recommendedTopics 判斷「還沒上完」用同一條線） */
+const topicDone = (id: string, completed: string[]) => {
+  const p = topicProgress(id, completed);
+  return p.total > 0 && p.done >= p.total;
+};
+
+export type ChapterState = Chapter & {
+  /** 第幾章，從 1 開始。畫面上的身分，不要拿來當 key */
+  n: number;
+  done: number;
+  total: number;
+};
+
+/** 整條路線每一章的進度；這個目標還沒有路線就回 null，畫面整塊不顯示 */
+export function routeProgress(goal: Goal, completed: string[]): ChapterState[] | null {
+  const route = routeFor(goal);
+  if (!route) return null;
+  return route.map((c, i) => ({ ...c, n: i + 1, done: c.topics.filter(id => topicDone(id, completed)).length, total: c.topics.length }));
+}
+
+/**
+ * 某個主題落在哪一章。首頁「下一站」用：下一堂是哪個主題，就講它在第幾章。
+ * 不用「第一個沒走完的章」：跳著上的人，下一堂的主題可能在後面的章。
+ */
+export function chapterOfTopic(goal: Goal, topicId: string | undefined, completed: string[]): ChapterState | null {
+  if (!topicId) return null;
+  return routeProgress(goal, completed)?.find(c => c.topics.includes(topicId)) ?? null;
+}
+
+/** 現在在走的章：第一個還沒走完的。全部走完回 null */
+export function currentChapter(goal: Goal, completed: string[]): ChapterState | null {
+  return routeProgress(goal, completed)?.find(c => c.done < c.total) ?? null;
+}
+
+/**
+ * 這堂課剛好把某一章走完了嗎（上這堂之前還沒完、上完之後完了）。完成頁的「第 N 章完成」用：
+ * 只在跨過那一刻出現一次，重上同一堂不會再跳。
+ */
+export function chapterJustDone(goal: Goal, lessonId: string, before: string[]): ChapterState | null {
+  const ref = lessonRef(lessonId);
+  if (!ref?.topic || before.includes(lessonId)) return null;
+  const after = [...before, lessonId];
+  const ch = chapterOfTopic(goal, ref.topic.id, after);
+  if (!ch || ch.done < ch.total) return null;
+  const was = chapterOfTopic(goal, ref.topic.id, before);
+  return was && was.done < was.total ? ch : null;
 }

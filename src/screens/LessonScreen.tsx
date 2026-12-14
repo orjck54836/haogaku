@@ -7,7 +7,8 @@ import { T, Button, ProgressBar, Card, Pill } from '../ui';
 import SaveButton from '../ui/SaveButton';
 import { useTheme, space, radius, fonts } from '../theme';
 import { useData } from '../state/data';
-import { lessonRef, allLessons, nextLesson } from '../content/curriculum';
+import { lessonRef, allLessons, nextLesson, chapterJustDone, routeProgress, ChapterState } from '../content/curriculum';
+import { topics as allTopics } from '../content/topics';
 import { ChoiceStep, LearnStep, Lesson } from '../content/types';
 import { useLesson } from '../lib/useLesson';
 import { ActivityIndicator } from 'react-native';
@@ -172,6 +173,7 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
    * 主題上完了就用首頁「繼續學習」同一套規則挑，兩邊才不會推不同的課。
    * 有通知權限才回傳時段：沒權限的人寫「20 點提醒你」是在說謊。
    */
+  const [chapterDone, setChapterDone] = useState<ChapterState | null>(null);
   const [tomorrow, setTomorrow] = useState<{ title: string; hour: number | null } | null>(null);
   useEffect(() => {
     if (!finished || isReadingLesson(lesson.id)) return;
@@ -242,6 +244,9 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
     } else {
       earned.current += xp.finish; d.addXp(xp.finish);
       reportResult();
+      // 章節完成要拿「上這堂之前」的紀錄比，completeLesson 之後就分不出是不是這一堂跨過去的
+      const ch = chapterJustDone(d.profile.goal, lesson.id, d.progress.completed);
+      if (ch) { setChapterDone(ch); track('route_chapter_done', { chapter: ch.n, goal: d.profile.goal }); }
       d.completeLesson(lesson.id);
       setFinished(true);
     }
@@ -318,6 +323,9 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
           {/* 取代原本那顆大打勾：打勾改在進度條上「蓋」在剛完成那格，看得到自己走到哪 */}
           <LessonPath current={ref} completed={d.progress.completed}
             practice={practiceOk ? { done: !!d.progress.practice[ref.topic!.id], onPress: startPractice } : undefined} />
+
+          {/* 走完路線的一章：講「這章學會了什麼」和「下一章去哪」，循序漸進的感覺從這裡來（路線見 content/routes.ts） */}
+          {chapterDone ? <ChapterDoneCard ch={chapterDone} next={routeProgress(d.profile.goal, d.progress.completed)?.[chapterDone.n] ?? null} /> : null}
 
           {/* 沒升段的那幾堂也要看到 XP 往哪裡去：只有「+86 XP」看不出意義，
              接著一條「還差 115 XP 升 Lv.3」才有下一個目標。升段那堂由下面的大卡講 */}
@@ -464,6 +472,32 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
         </View>
       </View>
     </SafeAreaView>
+  );
+}
+
+/** 走完一章的卡。墨色底和升段卡同一種「成就」語氣，金色只用在眉標 */
+function ChapterDoneCard({ ch, next }: { ch: ChapterState; next: ChapterState | null }) {
+  const t = useTheme();
+  return (
+    <View style={{ backgroundColor: t.shell, borderRadius: radius.xl, padding: space.xl, gap: space.xs }}>
+      <T variant="caption" color={t.gold} style={{ fontWeight: '800', letterSpacing: 1 }}>{`第 ${ch.n} 章完成`}</T>
+      <T style={{ fontSize: 22, lineHeight: 28, fontWeight: '800', letterSpacing: -0.3 }} color="#FFFFFF">{ch.title}</T>
+      <T variant="small" color="rgba(255,255,255,0.8)">{`現在的你：${ch.desc}`}</T>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm }}>
+        {ch.topics.map(id => (
+          <View key={id} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4, paddingHorizontal: space.md,
+            borderRadius: radius.pill, backgroundColor: 'rgba(255,255,255,0.12)' }}>
+            <Ionicons name="checkmark" size={14} color={t.gold} />
+            <T variant="caption" color="#FFFFFF">{allTopics.find(x => x.id === id)?.title ?? id}</T>
+          </View>
+        ))}
+      </View>
+      {next ? (
+        <T variant="caption" color="rgba(255,255,255,0.72)" style={{ marginTop: space.sm }}>
+          {`下一章：第 ${next.n} 章・${next.title}`}
+        </T>
+      ) : null}
+    </View>
   );
 }
 
