@@ -226,18 +226,34 @@ export default function ChatScreen({ route, navigation }: StackProps<'Chat'>) {
     navigation.goBack();
   }
 
+  /**
+   * 說過話才按返回：講清楚「結束並分析」換得到什麼，再讓他選。
+   *
+   * 12/15 後台：會話頁「返回」75 下、「結束並分析」25 下、6 句收尾卡的「看分析」3 下。
+   * 原本的文案只說「不會保留」，沒說按分析能拿到什麼（這場的 XP、ゆい指出哪裡說得好），
+   * 看起來像兩個都是損失、選離開比較快。選項是系統 Alert，點擊不會進 tapStats，
+   * 所以另外送 `chat_leave_prompt` → `chat_leave_choice {choice}`，才看得到改了有沒有用。
+   */
   function confirmLeave() {
     if (userTurns === 0 && !busy) return leave();
     stopSpeech();
-    Alert.alert(
-      busy ? '對方還在回覆' : '要離開這場對話嗎？',
-      userTurns > 0
-        ? '對話內容和 XP 都不會保留，只有「聊到哪」會留給下次的教練。要先結束並分析嗎？'
-        : '這場對話不會保留。',
-      [
+    if (userTurns === 0) {
+      Alert.alert('對方還在回覆', '這場對話不會保留。', [
         { text: '繼續對話', style: 'cancel' },
-        ...(userTurns > 0 ? [{ text: '結束並分析', onPress: () => { void finish(); } }] : []),
-        { text: '離開', style: 'destructive' as const, onPress: leave },
+        { text: '離開', style: 'destructive', onPress: leave },
+      ]);
+      return;
+    }
+    const base = { scenario: scenario.id, turns: userTurns, practice: !!practice };
+    track('chat_leave_prompt', base);
+    const pick = (choice: string, then: () => void) => () => { track('chat_leave_choice', { ...base, choice }); then(); };
+    Alert.alert(
+      `你說了 ${userTurns} 句，先收下這場？`,
+      `按「結束並分析」就算練完這場（+${CHAT_XP} XP），ゆい會告訴你哪裡說得好、哪一句可以更自然（用今天 1 次分析）。\n\n直接離開的話 XP 不會保留，只有「聊到哪」會留給下一場。`,
+      [
+        { text: `結束並分析（+${CHAT_XP} XP）`, onPress: pick('report', () => { void finish(); }) },
+        { text: '繼續對話', style: 'cancel', onPress: pick('stay', () => {}) },
+        { text: '直接離開', style: 'destructive', onPress: pick('leave', leave) },
       ],
     );
   }

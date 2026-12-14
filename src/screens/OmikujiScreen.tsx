@@ -11,6 +11,8 @@ import { CHECKIN_XP, CHECKIN_SEVENTH_XP } from '../lib/rank';
 import { luckKana, luckLines, omikujiPhrases, phraseById } from '../content/omikuji';
 import { StackProps } from '../navigation';
 import { omikujiOpener, YUI_SCENARIO } from '../lib/inbox';
+import { lessonRef, nextLesson } from '../content/curriculum';
+import { track } from '../lib/analytics';
 
 /**
  * 每日簽到＝抽御神籤。內容和規則見 content/omikuji.ts。
@@ -36,6 +38,23 @@ export default function OmikujiScreen({ navigation }: StackProps<'Omikuji'>) {
       Animated.spring(reveal, { toValue: 1, friction: 6, tension: 60, useNativeDriver: true }).start();
     }
   }, [draw?.day]);
+
+  /**
+   * 抽完接一堂課。籤是每天最多人打開 App 會做的第一件事（自動開籤後 40% 的人在用），
+   * 但抽完的下一步只有「跟ゆい聊」，大部分人抽完就關了。連續學習要賺 XP 才算，籤不算，
+   * 所以今天還沒學過的人，主按鈕是「接著上一堂」；已經學過的照舊只給聊天。
+   * 挑課和首頁「下一站」同一套（上次沒上完的優先），兩邊推的課要一樣。
+   */
+  const resume = p.resume ? lessonRef(p.resume.lessonId) : undefined;
+  const nextRef = d.todayXp() === 0 ? resume ?? nextLesson(p.completed, d.profile.goal, d.profile.startLevel) : undefined;
+  const nextTitle = nextRef ? (nextRef.topic ? `${nextRef.topic.title}・${nextRef.lesson.title}` : nextRef.lesson.title) : '';
+  const openNext = () => {
+    if (!nextRef) return;
+    track('omikuji_next', { to: 'lesson', lesson: nextRef.lesson.id });
+    // replace：上完按返回回首頁，不是回到已經抽過的籤
+    if (nextRef.lesson.kind === 'ai') navigation.replace('Chat', { scenarioId: nextRef.lesson.scenarioId!, lessonId: nextRef.lesson.id });
+    else navigation.replace('Lesson', { lessonId: nextRef.lesson.id });
+  };
 
   const nth = p.checkins + 1;
   const sure = nth % 7 === 0;
@@ -147,9 +166,21 @@ export default function OmikujiScreen({ navigation }: StackProps<'Omikuji'>) {
           ) : null}
 
           {/* 抽完就有話題：今天的話題就是這句，點了ゆい先開口（寫死的開場白，不叫 AI） */}
+          {nextRef ? (
+            <View style={{ marginTop: space.lg }}>
+              <Button tapId="籤・接著上課" label={resume ? '繼續上次的課' : '接著上一堂'} icon="arrow-forward" onPress={openNext} />
+              <T variant="small" color={t.sub} style={{ textAlign: 'center', marginTop: space.xs }} numberOfLines={1}>
+                {`「${nextTitle}」・大約 4 分鐘`}
+              </T>
+            </View>
+          ) : null}
           {phrase && draw ? (
-            <Button tapId="籤・跟ゆい聊" label="跟ゆい聊這句" icon="chatbubble-ellipses-outline" style={{ marginTop: space.md }}
-              onPress={() => navigation.navigate('Chat', { scenarioId: YUI_SCENARIO, opener: omikujiOpener(draw.luck, phrase), via: 'omikuji' })} />
+            <Button tapId="籤・跟ゆい聊" label="跟ゆい聊這句" icon="chatbubble-ellipses-outline" variant={nextRef ? 'ghost' : 'primary'}
+              style={{ marginTop: nextRef ? space.xs : space.md }}
+              onPress={() => {
+                track('omikuji_next', { to: 'chat' });
+                navigation.navigate('Chat', { scenarioId: YUI_SCENARIO, opener: omikujiOpener(draw.luck, phrase), via: 'omikuji' });
+              }} />
           ) : null}
 
           <T variant="small" color={t.faint} style={{ textAlign: 'center', marginTop: space.lg }}>

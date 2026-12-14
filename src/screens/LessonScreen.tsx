@@ -11,7 +11,8 @@ import { lessonRef, allLessons, nextLesson } from '../content/curriculum';
 import { ChoiceStep, LearnStep, Lesson } from '../content/types';
 import { useLesson } from '../lib/useLesson';
 import { ActivityIndicator } from 'react-native';
-import { speakJa, stopSpeech } from '../lib/speech';
+import { speakJa, speakWord, stopSpeech } from '../lib/speech';
+import { speakableJa } from '../lib/speakable';
 import { StackProps } from '../navigation';
 import { lessonXp, rankOf, weightLabel } from '../lib/rank';
 import StarReview from '../ui/StarReview';
@@ -202,7 +203,7 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
   }, [route.params.at]);
   useEffect(() => {
     if (finished) return;
-    if (s.type === 'learn') speakJa(s.ja);
+    if (s.type === 'learn') speakLearn(s);
     else if (s.speak) speakJa(s.speak);
     return () => stopSpeech();
   }, [step, finished]);
@@ -391,9 +392,10 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
             <View style={{ backgroundColor: t.shell, borderRadius: radius.lg, padding: space.lg, marginTop: space.md }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                 <T variant="caption" color="#FFFFFF" style={{ opacity: 0.75 }}>{s.label}</T>
-                {s.speak ? (
+                {/* 情境題的 speak 常混著中文敘述：喇叭和收藏只認裡面的日文，整句都是中文就不給 */}
+                {s.speak && speakableJa(s.speak) ? (
                   <View style={{ flexDirection: 'row', gap: space.lg }}>
-                    <SaveButton ja={s.speak} zh={s.lineZh ?? (lesson.kind === 'kana' ? undefined : s.options[s.answer].text)} source={lesson.title} color="#FFFFFF" compact />
+                    <SaveButton ja={speakableJa(s.speak)} zh={s.lineZh ?? (lesson.kind === 'kana' ? undefined : s.options[s.answer].text)} source={lesson.title} color="#FFFFFF" compact />
                     <Pressable accessibilityRole="button" accessibilityLabel="再聽一次" onPress={() => speakJa(s.speak!)} hitSlop={10}>
                       <Ionicons name="volume-high" size={20} color="#FFFFFF" />
                     </Pressable>
@@ -465,13 +467,23 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
   );
 }
 
+/**
+ * 講解卡的朗讀。**單獨一個詞**（沒有句讀、不超過 4 個字）唸卡上標的讀音，句子照原文唸。
+ * 單詞沒有上下文，TTS 只能猜：「空」標から唸成そら、「辛い」標からい唸成つらい，
+ * 卡上寫的讀音和耳朵聽到的不一樣。句子有前後文，而且全換成假名會唸得斷斷續續，所以不換。
+ */
+function speakLearn(s: LearnStep) {
+  const word = s.ja.length <= 4 && !/[、。，,！!？?\s]/.test(s.ja);
+  return word ? speakWord(s.ja, s.reading) : speakJa(s.ja);
+}
+
 function LearnCard({ s, source }: { s: LearnStep; source: string }) {
   const t = useTheme();
   const big = s.ja.length <= 2;
   return (
     <Card style={{ marginTop: space.md, alignItems: 'center', paddingVertical: space.xxl }}>
       <Pill label="新內容" color={t.primary} bg={t.primarySoft} />
-      <Pressable tapId="播放句子" accessibilityRole="button" accessibilityLabel={`播放 ${s.ja}`} onPress={() => speakJa(s.ja)} style={{ marginTop: space.lg }}>
+      <Pressable tapId="播放句子" accessibilityRole="button" accessibilityLabel={`播放 ${s.ja}`} onPress={() => speakLearn(s)} style={{ marginTop: space.lg }}>
         <T style={{ fontSize: big ? 88 : 30, lineHeight: big ? 112 : 44, fontFamily: fonts.serifMedium, textAlign: 'center' }} color={t.heading}>{s.ja}</T>
       </Pressable>
       {s.reading ? <T style={{ fontSize: big ? 22 : 15, marginTop: space.xs }} color={t.sub}>{s.reading}</T> : null}
@@ -479,7 +491,7 @@ function LearnCard({ s, source }: { s: LearnStep; source: string }) {
       {s.table ? <View style={{ alignSelf: 'stretch', marginTop: space.md }}><NoteTable rows={s.table} /></View> : null}
       {s.note ? <View style={{ marginTop: space.sm }}><RichNote text={s.note} center /></View> : null}
       <View style={{ flexDirection: 'row', gap: space.xl, marginTop: space.xl }}>
-        <Pressable accessibilityRole="button" onPress={() => speakJa(s.ja)} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }} hitSlop={8}>
+        <Pressable accessibilityRole="button" onPress={() => speakLearn(s)} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }} hitSlop={8}>
           <Ionicons name="volume-high-outline" size={18} color={t.primary} />
           <T variant="small" color={t.primary} style={{ fontWeight: '600' }}>再聽一次</T>
         </Pressable>

@@ -17,6 +17,9 @@ import { track } from '../lib/analytics';
  */
 const QUIET = new Set(['Lesson', 'Chat', 'JlptQuiz', 'YuiQuiz', 'Review', 'Reading', 'Purchase', 'Plans', 'Omikuji', 'Battle', 'Placement']);
 
+/** 比自動開籤的 0.7 秒久，籤要開的話會先換頁、把這次計時取消 */
+const SETTLE_MS = 1500;
+
 export default function UpdatePrompt({ route }: { route: string | null }) {
   const t = useTheme();
   const [found, setFound] = useState<StoreUpdate | null>(null);
@@ -29,12 +32,17 @@ export default function UpdatePrompt({ route }: { route: string | null }) {
     return () => sub.remove();
   }, []);
 
-  // 查到了也要等到「不在做事」的畫面才跳；route 是 null 代表 navigation 還沒準備好
+  // 查到了也要等到「不在做事」的畫面才跳；route 是 null 代表 navigation 還沒準備好。
+  // 而且要在同一頁停一下：每天第一次回首頁 0.7 秒後會自動開籤（lib/dailyOmikuji），
+  // 立刻跳的話提醒蓋在首頁、籤又被推到提醒底下，兩個一起擋路（12/15 後台：更新提醒的點擊全記在籤的畫面）
   useEffect(() => {
     if (!found || show || !route || QUIET.has(route)) return;
-    markPrompted(found.to);
-    track('update_prompt_shown', { from: found.from, to: found.to });
-    setShow(true);
+    const timer = setTimeout(() => {
+      markPrompted(found.to);
+      track('update_prompt_shown', { from: found.from, to: found.to });
+      setShow(true);
+    }, SETTLE_MS);
+    return () => clearTimeout(timer);
   }, [found, route]);
 
   function close() { setShow(false); setFound(null); }

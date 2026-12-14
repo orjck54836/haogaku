@@ -5,6 +5,7 @@ import * as Crypto from 'expo-crypto';
 import { httpsCallable } from 'firebase/functions';
 import { auth, functions } from './firebase';
 import { stripFurigana } from './furigana';
+import { speakableJa } from './speakable';
 
 export type Voice = 'female' | 'male';
 
@@ -151,11 +152,12 @@ async function writeCache(file: File, base64: string) {
 }
 
 /**
- * 唸之前也要清一次注音：TTS 會把括號裡的假名當成另一個詞，
+ * 唸之前先清兩樣：中文敘述（見 speakable.ts：日文聲音唸中文，聽到的和畫面上寫的對不起來），和注音。
+ * 注音：TTS 會把括號裡的假名當成另一個詞，
  * 「陳(ちん)さん」聽起來是「ちん ちん さん」。和畫面共用 stripFurigana，
  * 兩邊的結果一致，快取 key 才不會因為「看到的」和「唸到的」不同而各存一份。
  */
-const forSpeech = stripFurigana;
+const forSpeech = (text: string) => speakableJa(stripFurigana(text));
 
 /** 快取檔小到不可能是一段 MP3，就是上面那種寫壞的半成品 */
 const MIN_AUDIO_BYTES = 256;

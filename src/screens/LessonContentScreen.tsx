@@ -12,6 +12,7 @@ import { useTheme, space, radius, fonts } from '../theme';
 import { useData } from '../state/data';
 import { useLesson } from '../lib/useLesson';
 import { speakJa } from '../lib/speech';
+import { speakableJa } from '../lib/speakable';
 import { ChoiceStep, LearnStep } from '../content/types';
 import { StackProps } from '../navigation';
 import { RichNote, NoteTable } from '../ui/LearnNote';
@@ -139,7 +140,7 @@ export default function LessonContentScreen({ route, navigation }: StackProps<'L
                   <Card key={i} style={{ padding: space.md }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                       <T variant="caption" color={t.gold}>第 {n + 1} 題 · {s.label}</T>
-                      {s.speak ? (
+                      {s.speak && speakableJa(s.speak) ? (
                         <Pressable accessibilityRole="button" accessibilityLabel="播放" onPress={() => speakJa(s.speak!)} hitSlop={8}>
                           <Ionicons name="volume-high-outline" size={18} color={t.primary} />
                         </Pressable>

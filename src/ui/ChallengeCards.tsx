@@ -22,6 +22,10 @@ import { uiPhotos } from './images';
  * 用墨色不用酒紅：首頁的飽和色塊已經給了「下一站」，再一塊酒紅會搶走下一堂課的份量；
  * 墨底在白面板上一樣跳得出來，又不違反「一個畫面一塊飽和色」。
  * 兩張並排而不是兩列：直排的話白面板第一屏會被推掉一大段。
+ *
+ * **排名賽那張平常不出現，只有收到戰帖時才掛**（2026-12-15）：30 天 4 場、0 場結算、3 場過期——
+ * 活躍的人太少，發出去的戰帖等不到人應戰，首頁第一屏給它一整格是在推一個玩不起來的東西。
+ * 有人下戰帖時還是要看得到（不應戰就過期）。入口另外留在「我的」酒紅卡和排行榜分頁。
  */
 export default function ChallengeCards({ style, hidePlacement }: {
   style?: object;
@@ -33,6 +37,8 @@ export default function ChallengeCards({ style, hidePlacement }: {
   const nav = useNavigation<NativeStackNavigationProp<RootStack>>();
   const battles = useIncomingCount();
   const p = d.progress.placement;
+  // 兩張都不用掛的時候整塊拿掉，不然白面板上會留一段 marginTop 的空白
+  if (hidePlacement && !battles) return null;
 
   return (
     <View style={[{ flexDirection: 'row', gap: space.md }, style]}>
@@ -47,7 +53,7 @@ export default function ChallengeCards({ style, hidePlacement }: {
         onPress={() => nav.navigate('Placement', { from: 'home' })}
         glow={!p}
       />}
-      <Tile
+      {battles ? <Tile
         tapId="首頁｜排名賽"
         label={battles ? `排名賽，${battles} 封戰帖` : '排名賽'}
         icon="flash"
@@ -57,7 +63,7 @@ export default function ChallengeCards({ style, hidePlacement }: {
         sub={battles ? '3 天內要應戰' : '挑戰榜上的人搶勝點'}
         badge={battles ? '戰' : undefined}
         onPress={() => nav.navigate('Leaderboard', { tab: 'arena' })}
-      />
+      /> : null}
     </View>
   );
 

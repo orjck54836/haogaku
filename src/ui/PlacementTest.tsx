@@ -7,7 +7,7 @@ import { useTheme, space, radius, fonts } from '../theme';
 import { useData } from '../state/data';
 import { track } from '../lib/analytics';
 import { LevelId } from '../content/types';
-import { VocabItem, exampleOf, makeTiles } from '../content/vocabBank';
+import { VocabItem, placementExampleOf as exampleOf, makeTiles } from '../content/vocabBank';
 import FillBlank from './FillBlank';
 import {
   PLACEMENT_QUESTIONS, PlacementAnswer, PlacementResult, startBand, nextBand, pickItem, isFillTurn,
