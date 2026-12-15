@@ -34,6 +34,7 @@ import ReportsScreen from './screens/ReportsScreen';
 import ReviewScreen from './screens/ReviewScreen';
 import KanaChartScreen from './screens/KanaChartScreen';
 import SlangScreen from './screens/SlangScreen';
+import SeasonScreen from './screens/SeasonScreen';
 import WordMapScreen from './screens/WordMapScreen';
 import MembersScreen from './screens/MembersScreen';
 import WordMapQuizScreen from './screens/WordMapQuizScreen';
@@ -78,6 +79,8 @@ export type RootStack = {
   Review: undefined;
   KanaChart: undefined;
   Slang: undefined;
+  /** 今日の日本（節氣、祝日、行事）。入口在首頁今日精選，見 content/season.ts */
+  Season: undefined;
   /** AI 教練（原本是底部分頁）。入口在首頁功能一覽的「話」 */
   AIHub: undefined;
   /** 單字圖鑑（會員專區）。入口在單字本分頁和圖鑑頁底部，見 content/wordMaps.ts */
@@ -271,6 +274,7 @@ export default function AppNavigator() {
         <Stack.Screen name="Review" component={ReviewScreen} options={{ title: '單字複習' }} />
         <Stack.Screen name="KanaChart" component={KanaChartScreen} options={{ title: '五十音表' }} />
         <Stack.Screen name="Slang" component={SlangScreen} options={{ title: '日本流行語' }} />
+        <Stack.Screen name="Season" component={SeasonScreen} options={{ title: '今日の日本' }} />
         <Stack.Screen name="WordMap" component={WordMapScreen} options={{ title: '單字圖鑑' }} />
         <Stack.Screen name="WordMapQuiz" component={WordMapQuizScreen} options={{ title: '圖鑑測驗' }} />
         <Stack.Screen name="ChapterReview" component={ChapterReviewScreen} options={{ headerShown: false, gestureEnabled: false }} />

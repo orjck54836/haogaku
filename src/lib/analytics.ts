@@ -192,7 +192,7 @@ const FEATURE_OF: Record<string, string> = {
   Members: '會員精選', WordMap: '會員精選', WordMapQuiz: '會員精選', WordMapTalk: '會員精選',
   Readings: '讀物', Reading: '讀物',
   Jlpt: '日檢', JlptQuiz: '日檢',
-  KanaChart: '五十音', Slang: '流行語', Omikuji: '御神籤',
+  KanaChart: '五十音', Slang: '流行語', Omikuji: '御神籤', Season: '今日の日本',
   Leaderboard: '排行榜', Ranks: '段位',
   Placement: '程度測驗', Battle: '排名賽',
   Plans: '方案', Purchase: '方案', Quota: '方案',

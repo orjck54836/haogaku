@@ -32,7 +32,7 @@ import { lessonRef } from '../content/curriculum';
 import { track, setUserProps } from '../lib/analytics';
 import { metaFirstLesson } from '../lib/metaAds';
 import { practicedToday, reminderHour, setYuiReminder, setStreakReminder } from '../lib/reminders';
-import { InboxMsg, nextDelivery, parseInbox, YUI_SCENARIO, yuiEventFor, yuiDailyFor, yuiWeeklyFor, yuiQuizInvite, EVENT_DELAY_MS, INBOX_TTL_MS } from '../lib/inbox';
+import { InboxMsg, nextDelivery, parseInbox, YUI_SCENARIO, yuiEventFor, yuiDailyFor, yuiSeasonFor, yuiWeeklyFor, yuiQuizInvite, EVENT_DELAY_MS, INBOX_TTL_MS } from '../lib/inbox';
 import { LessonMiss, MAX_MISSES, missKey, mapMissKey, quizMaterial, QUIZ_MIN } from '../lib/learner';
 import { scenarioById } from '../content/scenarios';
 import { PlanId, planById, guestLimits } from '../content/plans';
@@ -873,14 +873,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
     if (p.inbox && p.inbox.kind !== 'daily' && p.inbox.kind !== 'quiz' && now < p.inbox.deliverAt + INBOX_TTL_MS) return;
     // 紀錄夠出題、而且昨天和今天都沒考過，這天的問候換成小考邀請。
     // 隔天才一次：天天被考就從朋友變成老師，而問候本身也是讓人回來的理由
+    // 節日、節氣交節那天換成講節令（見 yuiSeasonFor），排在週日回顧和小考前面：
+    // 一年只有四十幾天，撞到時那兩樣隔天就有下一次，節令過了就要等一年
+    const season = yuiSeasonFor(day);
     const material = quizMaterial({ words: ref.current.words, misses: p.misses, jlpt: p.jlpt, reports: ref.current.reports, mapQuiz: p.mapQuiz });
     // 週日換成回顧（見 yuiWeeklyFor），排在小考前面：一週一次，小考隔天就有下一次
-    const weekly = new Date(now).getDay() === 0 ? yuiWeeklyFor({
+    const weekly = !season && new Date(now).getDay() === 0 ? yuiWeeklyFor({
       lessons: p.lessonLog.filter(r => now - r.at < 7 * 86400000 && !isReadingLesson(r.id)).length,
       words: ref.current.words.filter(w => now - w.savedAt < 7 * 86400000).map(w => w.ja),
     }) : null;
-    const quiz = !weekly && material.length >= QUIZ_MIN && p.quizDay !== day && p.quizDay !== yesterday();
-    const line = weekly ?? (quiz ? yuiQuizInvite(material) : yuiDailyFor(new Date(now)));
+    const quiz = !season && !weekly && material.length >= QUIZ_MIN && p.quizDay !== day && p.quizDay !== yesterday();
+    const line = season ?? weekly ?? (quiz ? yuiQuizInvite(material) : yuiDailyFor(new Date(now)));
     withProgress(q => ({
       ...q, yuiWelcomed: true, yuiDailyDay: day,
       inbox: { id: `${quiz ? 'q' : 'd'}${now}`, ja: line.ja, zh: line.zh, kind: quiz ? 'quiz' : 'daily', deliverAt: now },

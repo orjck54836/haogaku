@@ -24,6 +24,7 @@ import { RootStack } from '../navigation';
 import { useAuth } from '../state/auth';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import BindCard from '../ui/BindCard';
+import SeasonCard from '../ui/SeasonCard';
 import JlptFab from '../ui/JlptFab';
 import YuiMessage, { useYuiInbox, openYui } from '../ui/YuiMessage';
 import { YUI_SCENARIO } from '../lib/inbox';
@@ -286,7 +287,7 @@ export default function HomeScreen() {
         {/* 評價卡夾在兩段內容中間：放頁尾會被整個滑過去（方案入口和排行榜都踩過） */}
         <ReviewCard placement="list" style={{ marginTop: space.section }} />
 
-        {/* 「今日」只放每天會換的兩樣：今日讀物和今日流行語。
+        {/* 「今日」只放每天會換的：今日讀物、今日流行語、今日の日本。
             讀物原本是六張橫捲卡，但讀物分頁就是那份清單；首頁只需要告訴他「今天這篇」 */}
         <SectionTitle title="今日精選" ja="きょうの一品" />
         <Card tapId="今日讀物" onPress={() => nav.navigate('Reading', { readingId: todayRead.id })}
@@ -333,6 +334,9 @@ export default function HomeScreen() {
             <T variant="caption" color={t.sub} style={{ marginTop: 3 }}>{w.exampleZh}</T>
           </View>
         </Card>
+
+        {/* 節氣、祝日、行事。不是功能一覽的一格：它每天都在變，屬於「今日」這一段 */}
+        <SeasonCard onPress={() => nav.navigate('Season')} />
 
         <BrandFooter />
       </Sheet>

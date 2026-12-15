@@ -21,6 +21,7 @@
  * 舊的那則講的事已經被新的那場蓋過去了；而且堆成「3 則未讀」會變成待辦清單，
  * 待辦清單是讓人逃避的東西。
  */
+import { seasonFor, seasonHeadline, seasonEntryByName, yuiAsk } from '../content/season';
 
 export type InboxMsg = {
   id: string;
@@ -334,6 +335,35 @@ export function yuiWeeklyFor(week: { lessons: number; words: string[] }): { ja: 
   };
 }
 
+/**
+ * 節日、節氣交節那天的問候。回 null 表示今天不是（照舊用 yuiDailyFor）。
+ * 原因：今日の日本只有首頁最底下一張卡，很多人捲不到；ゆい的浮標每個分頁都看得到、
+ * 每天都掛著未讀，把節令放進她的問候，等於搭上全 App 最常被看到的地方，而且零成本。
+ * 問句一律「〜ことある？」（見 season.ts 的 yuiAsk），所以提示共用一組，填空用那則的兩個詞和名稱。
+ */
+const SEASON_HEAD = '今日は「';
+export function yuiSeasonFor(day?: string): { ja: string; zh: string } | null {
+  const s = seasonFor(day);
+  if (!s.today.length) return null;
+  const e = seasonHeadline(s).entry;
+  const ask = yuiAsk[e.id];
+  if (!ask) return null;
+  // 片假名的名稱（クリスマス）中文那句改用中文名，其他直接用漢字名：台灣人看得懂「冬至」「元日」
+  const zhName = /[ァ-ヶー]/.test(e.name) ? e.zh.split(/[（・]/)[0] : e.name;
+  return { ja: `${SEASON_HEAD}${e.name}」だね！${ask[0]}`, zh: `今天是「${zhName}」！${ask[1]}` };
+}
+
+/** 認得出是哪一則節令問候，給回覆提示。認不出來回 undefined */
+function seasonHints(ja: string): Pick<EventLine, 'hints' | 'frame'> | undefined {
+  if (!ja.startsWith(SEASON_HEAD)) return undefined;
+  const e = seasonEntryByName(ja.slice(SEASON_HEAD.length, ja.indexOf('」')));
+  if (!e) return undefined;
+  return {
+    hints: [{ ja: 'はい、あります！', zh: '有，有過！' }, { ja: 'いいえ、初めて聞きました。', zh: '沒有，第一次聽到。' }],
+    frame: { ja: '「＿＿」は初めて聞きました。', zh: '第一次聽到「＿＿」。', options: [...e.words.map(w => w.ja), e.name].slice(0, 3) },
+  };
+}
+
 /** 用「第幾天」輪，不隨機：連兩天抽到同一句，她就像一台機器 */
 export function yuiDailyFor(now = new Date()): { ja: string; zh: string } {
   const h = now.getHours();
@@ -350,6 +380,8 @@ export function eventHints(ja: string): Pick<EventLine, 'hints' | 'frame'> | und
   if (ja.endsWith(WEEKLY_TAIL)) return WEEKLY_HELP;
   if (ja.endsWith(OMIKUJI_TAIL)) return OMIKUJI_HELP;
   if (ja.endsWith(EXPLAIN_TAIL)) return EXPLAIN_HELP;
+  const season = seasonHints(ja);
+  if (season) return season;
   return [...Object.values(byCategory), KANA_LINE, STUDY_LINE, ...Object.values(DAILY).flat()].find(l => l.ja === ja);
 }
 
