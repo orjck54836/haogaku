@@ -116,7 +116,7 @@ export default function HomeCalendar({ features, onOpenSeason }: { features: Fea
 /**
  * 一格照日本掛曆的日期格排：明體大字放在日期數字的位置，底下一行標籤。
  *
- * **八格長得一模一樣**，字一律酒紅、不墊色：試過淡色圓底（八色、酒紅金交錯）、有事的格子換字色、
+ * **八格長得一模一樣**，字一律深酒紅（和裝訂條同色）、不墊色：試過淡色圓底（八色、酒紅金交錯）、有事的格子換字色、
  * 籤沒抽時金環圈字，每一種都讓某幾格跳出來，整張看起來就不齊。
  * 「今天有事」只用右上角的小章講（待複習數、日檢「新」、籤「抽」），章的樣式也八格共用。
  */
@@ -126,7 +126,7 @@ function FeatureCell({ kanji, label, onPress, badge, first }: FeatureItem & { fi
     <Pressable tapId={`首頁功能｜${label}`} accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
       style={({ pressed }) => ({ flex: 1, alignItems: 'center', paddingTop: space.lg, paddingBottom: space.md,
         borderLeftWidth: first ? 0 : 1, borderColor: t.line, backgroundColor: pressed ? t.surface2 : 'transparent' })}>
-      <Text style={{ fontFamily: fonts.serif, fontSize: 28, lineHeight: 38, color: t.primary, includeFontPadding: false }}>{kanji}</Text>
+      <Text style={{ fontFamily: fonts.serif, fontSize: 28, lineHeight: 38, color: t.shell, includeFontPadding: false }}>{kanji}</Text>
       {badge ? (
         <View style={{ position: 'absolute', top: 7, right: 7, minWidth: 18, height: 18, paddingHorizontal: 4,
           borderRadius: radius.pill, backgroundColor: t.primary, alignItems: 'center', justifyContent: 'center' }}>
