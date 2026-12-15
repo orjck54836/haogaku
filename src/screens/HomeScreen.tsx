@@ -24,7 +24,7 @@ import { RootStack } from '../navigation';
 import { useAuth } from '../state/auth';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import BindCard from '../ui/BindCard';
-import SeasonCard from '../ui/SeasonCard';
+import HomeCalendar, { type FeatureItem } from '../ui/HomeCalendar';
 import JlptFab from '../ui/JlptFab';
 import YuiMessage, { useYuiInbox, openYui } from '../ui/YuiMessage';
 import { YUI_SCENARIO } from '../lib/inbox';
@@ -98,8 +98,8 @@ export default function HomeScreen() {
     { kanji: '検', label: '日檢考前', badge: jlptFresh ? '新' : undefined, onPress: () => nav.navigate('Jlpt') },
     { kanji: '読', label: '日文讀物', onPress: () => goTab('Readings') },
     { kanji: '流', label: '流行語', onPress: () => nav.navigate('Slang') },
-    // 籤沒抽時整格換金色：它原本是深色殼裡的一條，搬進來之後要靠顏色維持「今天第一件事」的份量
-    { kanji: '籤', label: '御神籤', badge: d.checkedInToday ? undefined : '抽', gold: !d.checkedInToday,
+    // 籤沒抽時掛「抽」：格子本身不換色，八格要長得一樣（理由見 ui/HomeCalendar.tsx）
+    { kanji: '籤', label: '御神籤', badge: d.checkedInToday ? undefined : '抽',
       onPress: () => nav.navigate('Omikuji') },
     // 戰帖的標記搬到下面的排名賽卡上：這格只管 XP 榜，兩個入口各講各的
     { kanji: '榜', label: '排行榜', onPress: () => nav.navigate('Leaderboard') },
@@ -254,14 +254,8 @@ export default function HomeScreen() {
         {showPlacementHint ? <PlacementHint style={{ marginBottom: space.md }}
           onStart={() => nav.navigate('Placement', { from: 'home-hint' })} onLater={snoozePlacement} /> : null}
         {/* 功能一覽緊接在面板頂端：第一屏就要看得到 App 的全部家當。
-            一張白卡包八格，而不是八塊各自帶陰影的磚——八個浮起來的東西擠在一起就是「雜」 */}
-        <Card style={{ paddingVertical: space.lg, paddingHorizontal: space.sm }}>
-          {[features.slice(0, 4), features.slice(4)].map((row, i) => (
-            <View key={i} style={{ flexDirection: 'row', marginTop: i ? space.lg : 0 }}>
-              {row.map(f => <FeatureTile key={f.label} {...f} />)}
-            </View>
-          ))}
-        </Card>
+            做成今天這一頁掛曆，節令就不用另佔一個區塊（理由見 ui/HomeCalendar.tsx） */}
+        <HomeCalendar features={features} onOpenSeason={() => nav.navigate('Season')} />
         {/* 程度測驗和排名賽：原本藏在二層沒人找得到，理由見 ChallengeCards */}
         <ChallengeCards style={{ marginTop: space.md }} hidePlacement={showPlacementHint} />
 
@@ -287,7 +281,7 @@ export default function HomeScreen() {
         {/* 評價卡夾在兩段內容中間：放頁尾會被整個滑過去（方案入口和排行榜都踩過） */}
         <ReviewCard placement="list" style={{ marginTop: space.section }} />
 
-        {/* 「今日」只放每天會換的：今日讀物、今日流行語、今日の日本。
+        {/* 「今日」只放每天會換的：今日讀物、今日流行語（今日の日本在功能一覽的掛曆上）。
             讀物原本是六張橫捲卡，但讀物分頁就是那份清單；首頁只需要告訴他「今天這篇」 */}
         <SectionTitle title="今日精選" ja="きょうの一品" />
         <Card tapId="今日讀物" onPress={() => nav.navigate('Reading', { readingId: todayRead.id })}
@@ -335,43 +329,11 @@ export default function HomeScreen() {
           </View>
         </Card>
 
-        {/* 節氣、祝日、行事。不是功能一覽的一格：它每天都在變，屬於「今日」這一段 */}
-        <SeasonCard onPress={() => nav.navigate('Season')} />
-
         <BrandFooter />
       </Sheet>
     </Screen>
     <JlptFab onPress={() => nav.navigate('Jlpt')} />
     </View>
-  );
-}
-
-type FeatureItem = { kanji: string; label: string; onPress: () => void; badge?: string; gold?: boolean };
-
-/**
- * 功能一覽的一格：明體漢字章＋下面一行標籤。
- * 不用照片磚（IconTile）：八張照片排在一起每格都在搶眼，正好是「雜」的來源；
- * 照片留給酒紅卡的站名牌和讀物，這裡只要掃得過去。
- */
-function FeatureTile({ kanji, label, onPress, badge, gold }: FeatureItem) {
-  const t = useTheme();
-  return (
-    <Pressable tapId={`首頁功能｜${label}`} accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
-      style={({ pressed }) => ({ flex: 1, alignItems: 'center', opacity: pressed ? 0.6 : 1 })}>
-      <View style={{ width: 54, height: 54, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center',
-        backgroundColor: gold ? t.gold : t.surface2 }}>
-        <Text style={{ fontFamily: fonts.serif, fontSize: 23, color: gold ? '#231A08' : t.ink, includeFontPadding: false }}>{kanji}</Text>
-        {badge ? (
-          <View style={{ position: 'absolute', top: -3, right: -6, minWidth: 20, height: 20, paddingHorizontal: 5,
-            borderRadius: radius.pill, backgroundColor: t.primary, alignItems: 'center', justifyContent: 'center',
-            borderWidth: 2, borderColor: t.surface }}>
-            <Text style={{ color: '#FFFFFF', fontSize: 10, fontWeight: '800' }}>{badge}</Text>
-          </View>
-        ) : null}
-      </View>
-      <Text style={{ marginTop: 7, fontSize: 12, fontWeight: '600', color: t.ink, letterSpacing: -0.2 }}
-        numberOfLines={1}>{label}</Text>
-    </Pressable>
   );
 }
 
