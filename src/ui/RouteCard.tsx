@@ -12,6 +12,7 @@ import { topics } from '../content/topics';
 import { photoFor } from './images';
 import { RootStack } from '../navigation';
 import { track } from '../lib/analytics';
+import { reviewKey } from '../lib/chapterReview';
 
 /**
  * 主題頁頂端的「你的旅程」：現在這一章的 4 個主題，和展開看全部章節。
@@ -32,6 +33,14 @@ export default function RouteCard() {
   if (!chapters) return null;
   const cur = currentChapter(d.profile.goal, d.progress.completed);
   const doneCount = chapters.filter(c => c.done >= c.total).length;
+  const reviewed = (c: (typeof chapters)[number]) => d.progress.chapterReview[reviewKey(d.profile.goal, c)];
+  /**
+   * 最近走完、還沒做過總複習的那一章，在卡上掛一列提醒。
+   * 完成頁的那顆按鈕只在跨過那一刻出現，當下沒按的人之後就只剩這裡找得到
+   */
+  const pendingReview = [...chapters].reverse().find(c => c.done >= c.total);
+  const reviewDue = pendingReview && !reviewed(pendingReview) ? pendingReview : null;
+  const openReview = (n: number) => nav.navigate('ChapterReview', { chapter: n, from: 'route' });
 
   return (
     <Card raised style={{ marginTop: space.xl, padding: space.lg }}>
@@ -83,6 +92,22 @@ export default function RouteCard() {
         <T style={{ fontSize: 18, fontWeight: '800', marginTop: space.sm }} color={t.ink}>整條路線都走完了</T>
       )}
 
+      {reviewDue ? (
+        <Pressable tapId="章末總複習・旅程卡" accessibilityRole="button" accessibilityLabel={`第 ${reviewDue.n} 章總複習`}
+          onPress={() => openReview(reviewDue.n)}
+          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.md,
+            padding: space.md, borderRadius: radius.lg, backgroundColor: t.surface2, opacity: pressed ? 0.7 : 1 })}>
+          <View style={{ width: 36, height: 36, borderRadius: radius.pill, backgroundColor: t.ink, alignItems: 'center', justifyContent: 'center' }}>
+            <Ionicons name="refresh" size={18} color="#FFFFFF" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <T style={{ fontSize: 15, fontWeight: '700' }} color={t.ink}>{`第 ${reviewDue.n} 章總複習・10 題`}</T>
+            <T variant="caption" color={t.sub}>四個主題混在一起考，加上你之前答錯的題</T>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={t.faint} />
+        </Pressable>
+      ) : null}
+
       <Pressable tapId={all ? '旅程・收起' : '旅程・全部章節'} accessibilityRole="button"
         onPress={() => { if (!all) track('route_all_open', {}); setAll(!all); }}
         style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4,
@@ -102,8 +127,10 @@ export default function RouteCard() {
               <View key={c.n}>
                 {i > 0 ? <Rule /> : null}
                 {/* 第 16 章起整章都是進階主題：章名後面標「進階」，初級的人才知道為什麼內容變難 */}
-                <Pressable tapId="旅程・章節" accessibilityRole="button" accessibilityLabel={`第 ${c.n} 章 ${c.title}`}
-                  onPress={() => nav.navigate('Topic', { topicId: c.topics.find(id => topicProgress(id, d.progress.completed).done < topicProgress(id, d.progress.completed).total) ?? c.topics[0] })}
+                {/* 走完的章點了是總複習（主題各自從照片牆進得去）；還沒走完的去第一個沒上完的主題 */}
+                <Pressable tapId={done ? '旅程・章節複習' : '旅程・章節'} accessibilityRole="button" accessibilityLabel={`第 ${c.n} 章 ${c.title}`}
+                  onPress={() => done ? openReview(c.n)
+                    : nav.navigate('Topic', { topicId: c.topics.find(id => topicProgress(id, d.progress.completed).done < topicProgress(id, d.progress.completed).total) ?? c.topics[0] })}
                   style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md, opacity: pressed ? 0.6 : 1 })}>
                   <View style={{ width: 28, height: 28, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center',
                     backgroundColor: done ? t.success : isCur ? t.primary : t.surface2 }}>
@@ -115,7 +142,11 @@ export default function RouteCard() {
                     <T style={{ fontSize: 15, fontWeight: '700' }} color={done ? t.sub : t.ink}>{adv ? `${c.title}・進階` : c.title}</T>
                     <T variant="caption" color={t.faint} numberOfLines={1}>{names}</T>
                   </View>
-                  <T variant="caption" color={isCur ? t.primary : t.faint}>{`${c.done}/${c.total}`}</T>
+                  {done ? (
+                    <T variant="caption" color={reviewed(c) ? t.faint : t.primary} style={{ fontWeight: '700' }}>
+                      {reviewed(c) ? `複習 ${reviewed(c)!.best}/${reviewed(c)!.q}` : '總複習'}
+                    </T>
+                  ) : <T variant="caption" color={isCur ? t.primary : t.faint}>{`${c.done}/${c.total}`}</T>}
                 </Pressable>
               </View>
             );

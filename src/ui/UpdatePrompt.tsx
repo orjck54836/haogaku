@@ -15,7 +15,7 @@ import { track } from '../lib/analytics';
  * 更新說明取商店上那段的前幾行：只寫「有新版本」沒人想動，講得出多了什麼才會去按。
  * 漏斗：update_prompt_shown {from,to} → update_prompt_open {from,to}。
  */
-const QUIET = new Set(['Lesson', 'Chat', 'JlptQuiz', 'YuiQuiz', 'Review', 'Reading', 'Purchase', 'Plans', 'Omikuji', 'Battle', 'Placement']);
+const QUIET = new Set(['Lesson', 'ChapterReview', 'Chat', 'JlptQuiz', 'YuiQuiz', 'Review', 'Reading', 'Purchase', 'Plans', 'Omikuji', 'Battle', 'Placement']);
 
 /** 比自動開籤的 0.7 秒久，籤要開的話會先換頁、把這次計時取消 */
 const SETTLE_MS = 1500;

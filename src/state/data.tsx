@@ -8,7 +8,7 @@ import { useAuth } from './auth';
 import { LevelId } from '../content/types';
 import { today, addDays, yesterday } from '../lib/date';
 import { setSpeechRate } from '../lib/speech';
-import { rankOf, checkinXp, JLPT_XP, MAP_QUIZ_XP, MAP_TALK_XP, LEGACY_CHECKIN_XP } from '../lib/rank';
+import { rankOf, checkinXp, JLPT_XP, MAP_QUIZ_XP, MAP_TALK_XP, CHAPTER_REVIEW_XP, LEGACY_CHECKIN_XP } from '../lib/rank';
 import { drawLuck, pickPhrase, luckLines, LUCKS, Luck } from '../content/omikuji';
 
 export type OmikujiDraw = {
@@ -184,7 +184,13 @@ export type Progress = {
    * 不放進 completed：那份是「完成課程」的統計，混進去數字會灌水。2026-12-11 才加
    */
   practice: Record<string, { n: number; at: number }>;
+  /**
+   * 章末總複習（lib/chapterReview.ts），key 是 `reviewKey()`（目標＋這章第一個主題 id，章號會變不能當 key）。
+   * `ok`／`q` 是最近一次的成績、`best` 是最好的那次。不放進 completed，理由同 practice。2026-12-15 才加
+   */
+  chapterReview: Record<string, ChapterReviewRecord>;
 };
+export type ChapterReviewRecord = { n: number; at: number; ok: number; q: number; best: number };
 /**
  * `miss` 是**最近一次還答錯的詞**：答對就移掉，所以它是「現在還不會」的那份。
  * 和 ok 分開存是因為兩件事不一樣——答對過一次之後又忘了，ok 裡有它、miss 裡也有它。
@@ -234,6 +240,17 @@ function parseMapTalk(v: unknown): Record<string, { n: number; at: number }> {
   return out;
 }
 
+function parseChapterReview(v: unknown): Record<string, ChapterReviewRecord> {
+  if (!v || typeof v !== 'object') return {};
+  const out: Record<string, ChapterReviewRecord> = {};
+  for (const [k, r] of Object.entries(v as Record<string, any>)) {
+    if (!r || typeof r.n !== 'number') continue;
+    const num = (x: unknown) => (typeof x === 'number' ? x : 0);
+    out[k] = { n: r.n, at: num(r.at), ok: num(r.ok), q: num(r.q), best: num(r.best) };
+  }
+  return out;
+}
+
 function parseMapQuiz(v: unknown): Record<string, MapQuizRecord> {
   if (!v || typeof v !== 'object') return {};
   const out: Record<string, MapQuizRecord> = {};
@@ -256,7 +273,7 @@ const emptyStore: Store = {
   profile: { onboarded: false, nickname: '', jaName: '', intro: '', photo: '', goal: 'travel', startLevel: 'L2', dailyGoal: 50, speechRate: 1.0, leaderboard: true, plan: 'free' },
   progress: { completed: [], xp: 0, streak: 0, lastDay: null, todayXp: { date: '', xp: 0 }, resume: null, chats: 0, aiRemaining: null, review: emptyReview, chatNotes: [], inbox: null, yuiWelcomed: false, yuiEventDay: null, yuiDailyDay: null, misses: [], lessonLog: [], quizDay: null, habitLog: [],
     // 新的人先送一張：第一週最容易斷，斷在第三天的人幾乎不會再開始第二次
-    days: [], frozenDays: [], freezes: 1, checkins: 0, lastCheckin: null, omikuji: null, omikujiSeen: [], jlpt: {}, jlptXp: [], placement: null, placementLog: [], mapQuiz: {}, mapTalk: {}, practice: {} },
+    days: [], frozenDays: [], freezes: 1, checkins: 0, lastCheckin: null, omikuji: null, omikujiSeen: [], jlpt: {}, jlptXp: [], placement: null, placementLog: [], mapQuiz: {}, mapTalk: {}, practice: {}, chapterReview: {} },
   words: [],
   reports: [],
 };
@@ -424,6 +441,8 @@ type DataCtx = Store & {
   finishMapTalk: (mapId: string) => number;
   /** 課後練習演完一場（主題 id）。同一場呼叫兩次也只記一次由呼叫端負責 */
   finishPractice: (topicId: string) => void;
+  /** 章末總複習做完：記成績、答對的錯題移掉。回傳這次的完成 XP（只有第一次做完給） */
+  finishChapterReview: (key: string, score: { ok: number; q: number }, resolvedMisses: string[]) => number;
   savePlacement: (r: PlacementResult, q?: PlacementQ[], from?: string) => void;
   /** 今天簽到＝抽籤。已經簽過回 null（今天的結果在 progress.omikuji） */
   checkin: () => OmikujiDraw | null;
@@ -1121,6 +1140,19 @@ export function DataProvider({ children }: { children: ReactNode }) {
       withProgress(p => ({ ...p, practice: { ...p.practice,
         [topicId]: { n: (p.practice[topicId]?.n ?? 0) + 1, at: Date.now() } } }));
     },
+    finishChapterReview: (key, { ok, q }, resolved) => {
+      const old = ref.current.progress.chapterReview[key];
+      // 完成分只給第一次：同一份重做十次不該拿十次（每題的分照給，和上課重上一樣）
+      const gain = old ? 0 : CHAPTER_REVIEW_XP.finish;
+      if (gain) value.addXp(gain); else practicedToday();
+      withProgress(p => ({
+        ...p,
+        misses: p.misses.filter(m => !resolved.includes(missKey(m))),
+        chapterReview: { ...p.chapterReview,
+          [key]: { n: (old?.n ?? 0) + 1, at: Date.now(), ok, q, best: Math.max(ok, old?.best ?? 0) } },
+      }));
+      return gain;
+    },
     savePlacement: (r, q, from) => {
       const row: PlacementLogRow = { at: r.at, vocab: r.vocab, cefr: r.cefr, ...(from ? { from } : {}), ...(q ? { q } : {}) };
       withProgress(p => ({ ...p, placement: r,
@@ -1198,6 +1230,7 @@ function merge(d: Partial<Store>): Store {
       mapQuiz: parseMapQuiz(d.progress?.mapQuiz),
       mapTalk: parseMapTalk(d.progress?.mapTalk),
       practice: parseMapTalk(d.progress?.practice),
+      chapterReview: parseChapterReview(d.progress?.chapterReview),
     },
     words: Array.isArray(d.words) ? d.words : [],
     // 降級的人要在載入時就砍到方案額度，不然舊紀錄會比方案說明多

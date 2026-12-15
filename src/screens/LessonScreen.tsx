@@ -325,7 +325,8 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
             practice={practiceOk ? { done: !!d.progress.practice[ref.topic!.id], onPress: startPractice } : undefined} />
 
           {/* 走完路線的一章：講「這章學會了什麼」和「下一章去哪」，循序漸進的感覺從這裡來（路線見 content/routes.ts） */}
-          {chapterDone ? <ChapterDoneCard ch={chapterDone} next={routeProgress(d.profile.goal, d.progress.completed)?.[chapterDone.n] ?? null} /> : null}
+          {chapterDone ? <ChapterDoneCard ch={chapterDone} next={routeProgress(d.profile.goal, d.progress.completed)?.[chapterDone.n] ?? null}
+            onReview={() => navigation.navigate('ChapterReview', { chapter: chapterDone.n, from: 'done' })} /> : null}
 
           {/* 沒升段的那幾堂也要看到 XP 往哪裡去：只有「+86 XP」看不出意義，
              接著一條「還差 115 XP 升 Lv.3」才有下一個目標。升段那堂由下面的大卡講 */}
@@ -475,8 +476,12 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
   );
 }
 
-/** 走完一章的卡。墨色底和升段卡同一種「成就」語氣，金色只用在眉標 */
-function ChapterDoneCard({ ch, next }: { ch: ChapterState; next: ChapterState | null }) {
+/**
+ * 走完一章的卡。墨色底和升段卡同一種「成就」語氣，金色只用在眉標。
+ * 總複習的入口放這裡：剛走完一章是最自然的「回頭看一遍」時機（理由見 lib/chapterReview.ts）。
+ * 用金色按鈕：墨色底上唯一的按鈕，而「下一堂」的酒紅主按鈕還在底部，兩個不搶
+ */
+function ChapterDoneCard({ ch, next, onReview }: { ch: ChapterState; next: ChapterState | null; onReview: () => void }) {
   const t = useTheme();
   return (
     <View style={{ backgroundColor: t.shell, borderRadius: radius.xl, padding: space.xl, gap: space.xs }}>
@@ -497,6 +502,8 @@ function ChapterDoneCard({ ch, next }: { ch: ChapterState; next: ChapterState | 
           {`下一章：第 ${next.n} 章・${next.title}`}
         </T>
       ) : null}
+      <Button label={`做第 ${ch.n} 章總複習・10 題`} icon="refresh" variant="gold" size="md" tapId="章末總複習・完成頁"
+        style={{ marginTop: space.md }} onPress={onReview} />
     </View>
   );
 }

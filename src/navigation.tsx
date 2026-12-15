@@ -37,6 +37,7 @@ import SlangScreen from './screens/SlangScreen';
 import WordMapScreen from './screens/WordMapScreen';
 import MembersScreen from './screens/MembersScreen';
 import WordMapQuizScreen from './screens/WordMapQuizScreen';
+import ChapterReviewScreen from './screens/ChapterReviewScreen';
 import WordMapTalkScreen from './screens/WordMapTalkScreen';
 import ReadingsScreen from './screens/ReadingsScreen';
 import ReadingScreen from './screens/ReadingScreen';
@@ -64,6 +65,8 @@ export type RootStack = {
   Topic: { topicId: string };
   Lesson: { lessonId: string; step?: number; at?: number };
   LessonContent: { lessonId: string };
+  /** 章末總複習（lib/chapterReview.ts）。chapter 是第幾章；from：從哪點進來（完成頁 done／旅程卡 route） */
+  ChapterReview: { chapter: number; from?: 'done' | 'route' };
   EditProfile: undefined;
   /** opener：從ゆい的訊息點進來時，她傳的那句（見 lib/inbox.ts） */
   /** practice：上完主題課跟ゆい演一次（見 lib/practice.ts），帶著那堂課的句子進來 */
@@ -270,6 +273,7 @@ export default function AppNavigator() {
         <Stack.Screen name="Slang" component={SlangScreen} options={{ title: '日本流行語' }} />
         <Stack.Screen name="WordMap" component={WordMapScreen} options={{ title: '單字圖鑑' }} />
         <Stack.Screen name="WordMapQuiz" component={WordMapQuizScreen} options={{ title: '圖鑑測驗' }} />
+        <Stack.Screen name="ChapterReview" component={ChapterReviewScreen} options={{ headerShown: false, gestureEnabled: false }} />
         <Stack.Screen name="WordMapTalk" component={WordMapTalkScreen} options={{ title: '情境對話' }} />
         {/* AI 教練頁自己有深色殼和返回鈕，不用系統 header */}
         <Stack.Screen name="AIHub" component={AIHubScreen} options={{ headerShown: false }} />

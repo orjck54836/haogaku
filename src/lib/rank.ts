@@ -166,6 +166,13 @@ export const MAP_QUIZ_XP = 3;
 export const MAP_TALK_XP = 10;
 
 /**
+ * 章末總複習（lib/chapterReview.ts）：每題第一次就答對給 right，第一次做完那份再給 finish。
+ * 一份 10 題滿分 70，和一堂情境練習差不多：它比上課難（不先看講解卡、四個主題混著考），
+ * 但給太多的話會變成刷分處——重做時每題的分照給，完成分不給
+ */
+export const CHAPTER_REVIEW_XP = { right: 4, finish: 30 } as const;
+
+/**
  * ゆい小考一題。跟複習單字同一個量級（它本來就順便寫回單字的熟練度），
  * 隔天才邀一次、一次五題，最多 15 XP，不會變成刷分處。
  */

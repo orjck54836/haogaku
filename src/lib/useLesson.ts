@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { lessonRef } from '../content/curriculum';
-import { Lesson } from '../content/types';
+import { Lesson, LevelId } from '../content/types';
 import { aiLesson, bundledLesson } from './ai';
 import { useData } from '../state/data';
 import { stripFurigana } from './furigana';
@@ -29,18 +29,27 @@ function cleanSteps<T>(steps: T[]): T[] {
   });
 }
 
+/**
+ * App 裡已經有的課程內容（手寫或打包的），沒有就回 null。
+ * 章末總複習（lib/chapterReview.ts）也從這裡拿題目：挑哪一份內容的規則只能有一套，
+ * 不然總複習考的句子會和他那一階上過的不一樣
+ */
+export function localLesson(lessonId: string, level: LevelId): Lesson | null {
+  const ref = lessonRef(lessonId);
+  if (!ref) return null;
+  if (ref.lesson.kind !== 'gen') return { ...ref.lesson, steps: cleanSteps(ref.lesson.steps) };
+  // 手寫版只有初級那一階，進階一律用產生的，否則兩階會看到一樣的句子
+  if (level === 'L2' && ref.lesson.basicSteps?.length) return { ...ref.lesson, steps: cleanSteps(ref.lesson.basicSteps) };
+  const steps = bundledLesson(ref.topic!.id, ref.lesson.genKind!, level);
+  return steps ? { ...ref.lesson, steps: cleanSteps(steps) } : null;
+}
+
 /** 取得一堂課的完整內容（內建課程立即回傳；沒有內建的主題課才向雲端要） */
 export function useLesson(lessonId: string) {
   const d = useData();
   const ref = lessonRef(lessonId)!;
   const level = d.profile.startLevel;
-  const [lesson, setLesson] = useState<Lesson | null>(() => {
-    if (ref.lesson.kind !== 'gen') return { ...ref.lesson, steps: cleanSteps(ref.lesson.steps) };
-    // 手寫版只有初級那一階，進階一律用產生的，否則兩階會看到一樣的句子
-    if (level === 'L2' && ref.lesson.basicSteps?.length) return { ...ref.lesson, steps: cleanSteps(ref.lesson.basicSteps) };
-    const steps = bundledLesson(ref.topic!.id, ref.lesson.genKind!, level);
-    return steps ? { ...ref.lesson, steps: cleanSteps(steps) } : null;
-  });
+  const [lesson, setLesson] = useState<Lesson | null>(() => localLesson(lessonId, level));
   const [error, setError] = useState('');
 
   async function reload() {

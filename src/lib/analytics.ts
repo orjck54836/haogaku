@@ -182,7 +182,7 @@ export function trackScreen(name: string) {
  */
 const FEATURE_OF: Record<string, string> = {
   Home: '首頁',
-  Course: '主題課程', Topic: '主題課程', Lesson: '主題課程', LessonContent: '主題課程',
+  Course: '主題課程', Topic: '主題課程', Lesson: '主題課程', LessonContent: '主題課程', ChapterReview: '主題課程',
   // AI 是舊版的分頁名，2026-12-09 起改成 AIHub（從首頁進去）；舊 App 還會送 AI，兩個都留著
   AI: 'AI 會話', AIHub: 'AI 會話', Chat: 'AI 會話', Report: 'AI 會話', Reports: 'AI 會話',
   // 小考自成一格：要看的就是「不用開口的 AI」有沒有比會話多人用

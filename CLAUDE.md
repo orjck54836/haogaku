@@ -775,6 +775,18 @@ AI 功能不只有「你一句我一句」的口說。通用 AI 比不過我們�
 - 改路線或加主題後跑 `npx tsx scripts/check-routes.ts`（每個主題剛好一次、初級進階不混在同一章）。第 1 章第一個主題（便利商店）不要動：第一堂課是調過的。
 - 漏斗：`route_chapter_done {chapter, goal}`、`route_all_open`；點擊「旅程・主題」「旅程・章節」。
 
+### 章末總複習
+
+`lib/chapterReview.ts`（出題）＋ `ChapterReviewScreen`。走完一章後 10 題：這章的主題輪流各抽幾題，再混進最多 4 題他自己的錯題（這章和之前的章，`progress.misses`），選項順序打亂。
+原因（2026-12-15 後台）：重度使用者第一次就答對 87〜96%、一堂 1〜3 分鐘——課裡的題目就是一分鐘前講解卡教的句子，考到的是認得不是記得；錯題也沒人叫他回來補。
+隔幾天、不看講解卡、主題混著考，**不生新內容**難度就上來。
+
+- 題目從 `useLesson.ts` 的 `localLesson()` 拿，和上課挑內容同一套規則（初級手寫版、進階產生的）。
+- **不進 `completed`、不送 `lesson_step`**（漏斗是「第幾步／總步數」），紀錄在 `progress.chapterReview[reviewKey()]`（目標＋這章第一個主題 id，章號會變）。
+- 第一次就答錯的照樣 `recordMiss`（記在原本那堂課底下）；錯題這次第一次就答對才移掉。XP 照 `rank.ts` 的 `CHAPTER_REVIEW_XP`（每題 4，完成 30 只給第一次）。
+- 入口：完成頁「第 N 章完成」卡的金色按鈕；主題頁旅程卡上「最近走完、還沒複習過」那章的提醒列；展開全部章節時，走完的章點了就是總複習（右邊標最好成績）。
+- 漏斗：`chapter_review_open {chapter, from, misses}` → `chapter_review_done {chapter, q, ok, misses, resolved}`。
+
 ## 明天的課
 
 課程完成頁底部預告「明天接著上「便利商店・道地說法」」，隔天第一則提醒點名那一堂，點通知直接進課
