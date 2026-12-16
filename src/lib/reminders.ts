@@ -80,11 +80,20 @@ const CHANNEL_ID = 'daily-reminder';
  * 2. **文案不會輪替。** 四句是在排程當下抽的，一則重複排程等於從此固定那一句，
  *    備了四句也沒用。改成逐日排、逐日給不同的文案。
  *
- * 7 天是因為 iOS 的待排通知上限是 64 則，7 則離上限很遠；而冷啟動會重排一次
- * （`syncReminders`），只要使用者一週內開過一次 App 就永遠補得滿。
- * 一週都沒開的人，提醒本來也已經沒在發揮作用了。
+ * 前 7 天每天一則，之後越來越稀（第 9、13、20、29 天各一則，從今天起算）。
+ * 每次開 App 都會整組重排，所以「從今天起算」等於「從他最後一次開 App 起算」。
+ *
+ * 原本只排 7 天，理由是「一週都沒開的人，提醒本來也已經沒在發揮作用了」——
+ * 2026-12-16 後台看到的正好相反：D7 還有 12%，到 D14 幾乎每一批都歸零，
+ * 而那群人從第 8 天起一則提醒都收不到。本機通知是我們手上唯一不花錢、
+ * 不需要他先打開 App 的回流管道，在他最可能流失的那一週把它關掉，等於放棄。
+ * 越來越稀是因為：一週沒來的人每天被叫只會關掉通知（關了就全部收不回來），
+ * 一個月四則還在「偶爾想起」的範圍。第 29 天之後不再排：再叫就是騷擾了。
+ * 加起來 11 則，離 iOS 64 則的上限很遠。
  */
-const HORIZON_DAYS = 7;
+const DAY_OFFSETS = [0, 1, 2, 3, 4, 5, 6, 9, 13, 20, 29];
+/** 從這天起算「很久沒來」，文案換成 `LAPSED` */
+const LAPSE_FROM = 7;
 
 /**
  * 提醒文案。固定一句話會被當成系統噪音直接滑掉，
@@ -96,7 +105,24 @@ const LINES = [
   { title: '今天的日語還沒練', body: '一堂課大約 4 分鐘，比滑手機短。' },
   { title: 'きょうのことば', body: '今天的流行語已經換了一個，來看看是什麼。' },
   { title: '單字在等你複習', body: '間隔複習就是要趁快忘記的時候回來看一眼。' },
-  { title: '連續紀錄還在', body: '今天練一題就能接下去。' },
+  // 原本這格是「連續紀錄還在」：輪替到第 3 天以後他早就斷了，等於在說謊。講連續天數的只有 atRisk 那一則
+  { title: '五分鐘就好', body: '上一堂課或複習幾個單字，今天就算有練到。' },
+];
+
+/**
+ * 一週以上沒開 App 的那幾則（依 `DAY_OFFSETS` 的順序各用一句）。
+ *
+ * 不能沿用 `LINES`：「連續紀錄還在」對斷了兩週的人是說謊，「今天的日語還沒練」
+ * 第 20 天看到像系統壞掉在重播。這幾句都**不講他缺了幾天、不帶罪惡感**——
+ * 被提醒「你好久沒來了」的人多半是關通知，不是回來。
+ * 講的是回來的門檻很低（4 分鐘、從停下的地方接著上），而不是催他。
+ * `{next}` 有「明天的課」時換成那堂課名，沒有的話用 `fallback`。
+ */
+const LAPSED: { title: string; body: string; fallback?: string }[] = [
+  { title: '上次學的還記得嗎？', body: '花 4 分鐘上一堂，順便複習一下之前的。' },
+  { title: '從停下的地方接著上', body: '下一堂「{next}」大約 4 分鐘，點開直接開始。', fallback: '你的進度都還在，點開就從上次那裡接下去。' },
+  { title: 'きょうのことば', body: '流行語每天換一個，已經換了好幾個了，來看看最近的。' },
+  { title: '日語不用每天練', body: '一週一堂也會慢慢累積。想回來的時候，進度都在。' },
 ];
 
 export async function reminderHour(): Promise<number> {
@@ -139,7 +165,8 @@ async function scheduleAheadNow(N: any, hour: number) {
   const next = await readNext();
   let nextPlaced = false;
 
-  for (let i = 0; i < HORIZON_DAYS; i++) {
+  let lapseIdx = 0;
+  for (const i of DAY_OFFSETS) {
     const at = new Date();
     at.setDate(at.getDate() + i);
     at.setHours(hour, 0, 0, 0);
@@ -153,6 +180,24 @@ async function scheduleAheadNow(N: any, hour: number) {
      * 隨機的話連續兩天可能拿到同一句，而使用者實際感受到的就是「又是這句」——
      * 備四句的意義正是讓他每天看到的不一樣。
      */
+    if (i >= LAPSE_FROM) {
+      // 一週沒開 App 的人：不點名「明天的課」那一則的規則、不講連續天數，見 LAPSED
+      const l = LAPSED[Math.min(lapseIdx++, LAPSED.length - 1)];
+      const useNext = !!next && l.body.includes('{next}');
+      await N.scheduleNotificationAsync({
+        content: {
+          title: l.title,
+          body: useNext ? l.body.replace('{next}', next!.title) : (l.fallback ?? l.body),
+          // kind 維持 daily：後台的送達／點開照 daily 算。gap 是第幾天，用來看這幾則有沒有人點
+          data: { kind: 'daily', day: dayString(at), gap: i, ...(useNext ? { lessonId: next!.id } : {}) },
+        },
+        trigger: {
+          type: N.SchedulableTriggerInputTypes?.DATE ?? 'date',
+          date: at, channelId: CHANNEL_ID,
+        },
+      });
+      continue;
+    }
     const rotating = LINES[Math.floor(at.getTime() / 86400000) % LINES.length];
     /**
      * 連續紀錄會在今晚斷掉的那一天，文案換成講天數的那句。
@@ -516,8 +561,8 @@ export async function practicedToday() {
  * 以前在 App 裡關掉提醒的人（舊的 `reminder-on-v1 = 0`）不再被尊重：
  * 開關已經拿掉，留著那筆等於讓他永遠開不回來，要關請用系統設定。
  *
- * 改成一天一則之後，這裡還多擔一件事：**把排到 7 天後的那一段補滿**。
- * 不補的話，連開 App 一週的人會在第 8 天安靜地沒有提醒。
+ * 改成一天一則之後，這裡還多擔一件事：**把整組排程（見 `DAY_OFFSETS`）往後推**。
+ * 不重排的話，天數會從很久以前那次開 App 算起，前幾則早就過期了。
  */
 export async function syncReminders() {
   listenTaps();
@@ -620,7 +665,9 @@ async function recordTap(n: any) {
   // 點得到就一定跳出來過：點完 iOS 會把它從通知中心拿掉，不補這筆的話「送達」會漏掉點過的人
   const next = { delivered: mergeDays(seen.delivered, [day]), tapped: mergeDays(seen.tapped, [day]) };
   try { await AsyncStorage.setItem(SEEN_KEY, JSON.stringify(next)); } catch { /* 忽略 */ }
-  track('reminder_open', { day });
+  const gap = n?.request?.content?.data?.gap;
+  // gap 只有一週沒開 App 之後那幾則才有（見 DAY_OFFSETS），用來看久沒來的人點不點
+  track('reminder_open', typeof gap === 'number' ? { day, gap } : { day });
 }
 
 let listening = false;
