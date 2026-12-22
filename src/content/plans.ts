@@ -147,7 +147,7 @@ export const plans: Plan[] = [
     icon: 'leaf-outline',
     perks: [
       `${TOPIC_COUNT}・${LESSON_COUNT}`,
-      '41 篇日文小品',
+      '51 篇日文小品',
       '五十音、敬語、流行語',
       '單字本與間隔複習',
       `單字圖鑑 ${FREE_MAP_COUNT} 張`,
@@ -274,7 +274,7 @@ export const yearlyPerMonth = (p: Plan) => Math.round(p.yearly / 12);
  */
 export const freeForever: { icon: IconName; label: string }[] = [
   { icon: 'grid-outline', label: `${TOPIC_COUNT}、${LESSON_COUNT}` },
-  { icon: 'book-outline', label: '41 篇日文小品' },
+  { icon: 'book-outline', label: '51 篇日文小品' },
   { icon: 'language-outline', label: '五十音與敬語' },
   { icon: 'bookmark-outline', label: '單字本與間隔複習' },
   { icon: 'trophy-outline', label: '排行榜與等級' },

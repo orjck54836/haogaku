@@ -45,6 +45,7 @@ export default function ReadingsScreen() {
           { value: 'essay', label: '隨筆' },
           { value: 'culture', label: '文化' },
           { value: 'news', label: '時事' },
+          { value: 'buzz', label: '話題' },
         ]} />
       </View>
 
