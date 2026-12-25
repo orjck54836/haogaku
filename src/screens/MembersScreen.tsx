@@ -13,11 +13,10 @@ import { WordMapTile } from '../ui/WordMapStrip';
 import { useTheme, space, radius, tintedShadow } from '../theme';
 import { useData } from '../state/data';
 import { wordMaps, FREE_MAP_COUNT } from '../content/wordMaps';
-import { PHOTO_MAP_ON, PHOTO_SHOWN, SAMPLE_PHOTO } from '../content/photoMap';
+import { PHOTO_MAP_ON, SAMPLE_PHOTO } from '../content/photoMap';
 import PhotoBlock from '../ui/PhotoBlock';
 import { topicPhotos } from '../ui/images';
 import { Ionicons } from '@expo/vector-icons';
-import { useAuth } from '../state/auth';
 import { track } from '../lib/analytics';
 import type { RootStack } from '../navigation';
 
@@ -33,7 +32,6 @@ import type { RootStack } from '../navigation';
 export default function MembersScreen() {
   const t = useTheme();
   const nav = useNavigation<NativeStackNavigationProp<RootStack>>();
-  const { isGuest } = useAuth();
   const d = useData();
   const member = d.member;
   const { width } = useWindowDimensions();
@@ -71,7 +69,7 @@ export default function MembersScreen() {
                   <T variant="title" color="#FFFFFF">拍照變圖鑑</T>
                   <T variant="small" color="rgba(255,255,255,0.88)" style={{ marginTop: 2 }}>拍你的早餐，變成 12 個日文詞</T>
                   <T variant="caption" color={t.gold} style={{ marginTop: space.xs, fontWeight: '700' }}>
-                    {member ? `每月 ${PHOTO_SHOWN.memberMonthly} 張` : `免費先做 ${isGuest ? PHOTO_SHOWN.guest : PHOTO_SHOWN.free} 張`}
+                    每張用 1 次 AI
                   </T>
                 </View>
                 <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' }}>

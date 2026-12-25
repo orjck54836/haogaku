@@ -10,7 +10,7 @@ import { TextToSpeechClient } from '@google-cloud/text-to-speech';
 import { createHash } from 'crypto';
 import { generateLesson, GenKind } from './lessonGen';
 import { askJSON, chatSchema, chatReplySchema, chatCoachSchema, reportSchema, exampleSchema, quizSchema, explainChoiceSchema, explainLineSchema, explainAskSchema, explainWordSchema, photoSchema } from './claude';
-import { parsePhoto, photoSystem, photoContent, cleanPhoto, spendPhoto, refundPhoto, PHOTO_LIMIT, type PhotoTier, type PhotoUsage } from './photoMap';
+import { parsePhoto, photoSystem, photoContent, cleanPhoto, spendPhoto, refundPhoto, PHOTO_PER_DAY, type PhotoUsage } from './photoMap';
 import { parseExplain, explainKey, explainSystem, explainUser, cleanExplain } from './explain';
 import { SCENARIOS, SCENARIO_BY_TITLE, ScenarioDef } from './scenarios';
 // 排名賽（見 arena.ts）。放在獨立檔案：裡面是純函式為主，拆開才能在本機直接試
@@ -1243,7 +1243,8 @@ export const aiExplain = onCall(opts, async req => {
  * 一張照片 → 一張圖鑑（prompt 和張數規則在 photoMap.ts）。
  *
  * **照片不落地**：只在這次呼叫的記憶體裡，送去辨識完就丟，不進 Storage、不進 Firestore，也不寫進 log。
- * 圖鑑和照片存在使用者自己的手機上。張數記在 photoUsage/{uid}，client 讀寫全關（rules 沒列就是擋）。
+ * 圖鑑和照片存在使用者自己的手機上。做一張扣 1 次 AI，沒做成就還；當天張數另外記在
+ * photoUsage/{uid}（client 讀寫全關，rules 沒列就是擋），因為一張的成本約是一則會話的兩倍。
  */
 export const aiPhotoMap = onCall({ ...opts, memory: '512MiB' as const }, async req => {
   const { uid, guest } = requireUser(req);
@@ -1252,26 +1253,31 @@ export const aiPhotoMap = onCall({ ...opts, memory: '512MiB' as const }, async r
   if ('error' in x) throw new HttpsError('invalid-argument', x.error);
 
   const a = await allowanceOf(uid, guest);
-  const tier: PhotoTier = guest ? 'guest' : a === PLAN_ALLOWANCE.free ? 'free' : 'member';
   const day = taipeiDate();
   const ref = db.doc(`photoUsage/${uid}`);
-  const left = await db.runTransaction(async tx => {
-    const r = spendPhoto(((await tx.get(ref)).data() ?? {}) as PhotoUsage, tier, day);
-    if ('why' in r) {
-      // 試太多次不是張數用完：用 resource-exhausted 的話手機會跳「免費張數做完了」的升級引導
-      if (r.why === 'tries') throw new HttpsError('invalid-argument', '今天試太多次了，明天再來吧');
-      throw new HttpsError('resource-exhausted', tier === 'member' ? `這個月的 ${PHOTO_LIMIT.memberMonthly} 張做完了，下個月 1 號會補滿` : '免費的張數做完了');
-    }
+  // 先扣 AI 次數再記張數：次數用完是最常見的情況，那時張數不該動
+  const remaining = await useQuota(uid, guest, a.aiPerDay);
+  const why = await db.runTransaction(async tx => {
+    const r = spendPhoto(((await tx.get(ref)).data() ?? {}) as PhotoUsage, day);
+    if ('why' in r) return r.why;
     tx.set(ref, r.next);
-    return r.left;
-  });
-  const refund = () => db.runTransaction(async tx => {
-    tx.set(ref, refundPhoto(((await tx.get(ref)).data() ?? {}) as PhotoUsage, tier, day));
-  }).catch(e => console.warn('refundPhoto failed', e));
+    return null;
+  }).catch(async e => { await refundQuota(uid); throw e; });
+  if (why) {
+    await refundQuota(uid);
+    // 不用 resource-exhausted：手機看到那個碼會以為 AI 次數用完，跳升級引導
+    throw new HttpsError('invalid-argument', why === 'tries' ? '今天試太多次了，明天再來吧' : `一天最多做 ${PHOTO_PER_DAY} 張，明天再來吧`);
+  }
+  const refund = async () => {
+    await refundQuota(uid);
+    await db.runTransaction(async tx => {
+      tx.set(ref, refundPhoto(((await tx.get(ref)).data() ?? {}) as PhotoUsage, day));
+    }).catch(e => console.warn('refundPhoto failed', e));
+  };
 
   let result: ReturnType<typeof cleanPhoto>;
   try {
-    // refund=false：那個旗標退的是每天的 AI 次數，這裡扣的是張數
+    // refund=false：次數和張數要一起退，統一走下面的 refund()，不然會退兩次
     result = cleanPhoto(await askClaude(uid, 'photo', photoSystem(LEVEL_GUIDE[level]), [{ role: 'user', content: photoContent(x) }], 3500, photoSchema, false));
   } catch (e) {
     await refund();
@@ -1279,13 +1285,14 @@ export const aiPhotoMap = onCall({ ...opts, memory: '512MiB' as const }, async r
   }
   if (!result) {
     await refund();
-    throw new HttpsError('internal', '這張沒做成，張數已經還給你，再試一次');
+    throw new HttpsError('internal', '這張沒做成，次數已經還給你，再試一次');
   }
   if (!result.ok) {
     await refund();
-    return { ...result, left: left + 1 };
+    return { ...result, remaining: remaining + 1, left: remaining + 1 };
   }
-  return { ...result, left };
+  // left 是 2026-12-25 第一版手機讀的欄位（當時另外算張數），都更新完就能拿掉
+  return { ...result, remaining, left: remaining };
 });
 
 // ---------- 使用者行為分析 ----------

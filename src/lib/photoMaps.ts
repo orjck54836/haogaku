@@ -5,7 +5,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { auth } from './firebase';
 import { aiPhotoMap } from './ai';
 import { wordMapById, type WordMap } from '../content/wordMaps';
-import { samplePhotoMap, PHOTO_SHOWN, type PhotoMapBody } from '../content/photoMap';
+import { samplePhotoMap, type PhotoMapBody } from '../content/photoMap';
 import type { LevelId } from '../content/types';
 
 /**
@@ -25,20 +25,8 @@ const PREFIX = 'photo-';
 export const SAMPLE_ID = 'sample';
 const MAX = 60;
 
-export type Tier = 'guest' | 'free' | 'member';
-/** 剩幾張是「哪個身分、哪個月」算出來的。綁定帳號或訂閱之後舊的數字就不算數，不記的話升級完還是顯示 0 */
-type Left = { n: number; key: string };
-type Store = { uid: string; list: PhotoMap[]; left: Left | null };
-let store: Store = { uid: '', list: [], left: null };
-const leftKey = (tier: Tier) => (tier === 'member' ? `member-${new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 7)}` : tier);
-/** 只拿來顯示，擋不擋一律由後端決定 */
-export function photosLeft(s: { left: Left | null }, tier: Tier) {
-  if (s.left?.key === leftKey(tier)) return s.left.n;
-  if (tier === 'member') return PHOTO_SHOWN.memberMonthly;
-  // 訪客做過的那張，綁定之後還算在免費張數裡（後端同一個計數），不扣的話會多寫一張
-  const used = tier === 'free' && s.left?.key === 'guest' ? PHOTO_SHOWN.guest - s.left.n : 0;
-  return PHOTO_SHOWN[tier] - used;
-}
+type Store = { uid: string; list: PhotoMap[] };
+let store: Store = { uid: '', list: [] };
 
 /**
  * 照片要傳給第三方 AI，第一次一定要先講清楚傳給誰、拿到同意才開相機或相簿（App Store 5.1.2）。
@@ -53,7 +41,7 @@ const keyOf = (uid: string) => `@hg/photoMaps/${uid}`;
 function put(next: Store) {
   store = next;
   listeners.forEach(f => f());
-  AsyncStorage.setItem(keyOf(next.uid), JSON.stringify({ list: next.list, left: next.left })).catch(() => {});
+  AsyncStorage.setItem(keyOf(next.uid), JSON.stringify({ list: next.list })).catch(() => {});
 }
 
 /** 換帳號要重讀：同一台手機兩個帳號，不能看到對方的照片 */
@@ -63,7 +51,7 @@ export async function loadPhotoMaps() {
   let v: any = null;
   try { v = JSON.parse((await AsyncStorage.getItem(keyOf(uid))) ?? 'null'); } catch { /* 壞掉就當沒有 */ }
   if (auth.currentUser?.uid !== uid || store.uid === uid) return;
-  store = { uid, list: Array.isArray(v?.list) ? v.list : [], left: typeof v?.left?.n === 'number' ? v.left : null };
+  store = { uid, list: Array.isArray(v?.list) ? v.list : [] };
   listeners.forEach(f => f());
 }
 
@@ -125,15 +113,16 @@ export async function pickPhoto(from: 'camera' | 'library'): Promise<Picked | Pi
   }
 }
 
-/** 做一張。做成回 id；照片不適合回 reason（張數沒扣）；其他失敗照 lib/ai.ts 丟錯 */
-export async function makePhotoMap(p: Picked, level: LevelId, tier: Tier): Promise<{ id: string } | { reason: string }> {
+/** 做一張。做成回 id；照片不適合回 reason（次數已經還了）；其他失敗照 lib/ai.ts 丟錯 */
+export async function makePhotoMap(p: Picked, level: LevelId, onRemaining: (n: number) => void): Promise<{ id: string } | { reason: string }> {
   await loadPhotoMaps();
   const uid = store.uid;
   const r = await aiPhotoMap(p.base64, level);
   // 等 AI 的時候換了帳號：結果不能存進別人那一份
   if (store.uid !== uid) return { reason: '帳號換了，請重新做一次' };
-  if (!r.ok) { put({ ...store, left: { n: r.left, key: leftKey(tier) } }); return { reason: r.reason }; }
-  const { ok, left, ...body } = r;
+  onRemaining(r.remaining);
+  if (!r.ok) return { reason: r.reason };
+  const { ok, remaining, ...body } = r;
   const at = Date.now();
   const file = `${at}.jpg`;
   const d = dir();
@@ -141,12 +130,9 @@ export async function makePhotoMap(p: Picked, level: LevelId, tier: Tier): Promi
   await new File(p.uri).copy(new File(d, file));
   const list = [{ ...body, id: `${PREFIX}${at}`, at, file }, ...store.list];
   list.slice(MAX).forEach(dropFile);
-  put({ uid, left: { n: left, key: leftKey(tier) }, list: list.slice(0, MAX) });
+  put({ uid, list: list.slice(0, MAX) });
   return { id: `${PREFIX}${at}` };
 }
-
-/** 後端說張數用完了：手機記的剩餘張數可能是舊的（換過手機），一起改成 0 */
-export const markPhotoUsedUp = (tier: Tier) => put({ ...store, left: { n: 0, key: leftKey(tier) } });
 
 function dropFile(m: PhotoMap) {
   try { const f = new File(dir(), m.file); if (f.exists) f.delete(); } catch { /* 孤兒檔最多佔幾百 KB */ }
@@ -164,7 +150,7 @@ export async function clearPhotoMaps() {
   await loadPhotoMaps();
   store.list.forEach(dropFile);
   const { uid } = store;
-  store = { uid: '', list: [], left: null };
+  store = { uid: '', list: [] };
   listeners.forEach(f => f());
   if (uid) await AsyncStorage.removeItem(keyOf(uid)).catch(() => {});
 }

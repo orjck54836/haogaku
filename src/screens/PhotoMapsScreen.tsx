@@ -3,13 +3,13 @@ import { Alert, Animated, Easing, Image, ImageSourcePropType, Linking, View, use
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable } from '../ui/Tap';
 import { Screen, T, Button, SectionTitle } from '../ui';
+import AiCost from '../ui/AiCost';
 import { topicPhotos } from '../ui/images';
 import { useTheme, space, radius, shadows } from '../theme';
 import { useData } from '../state/data';
-import { useAuth } from '../state/auth';
 import { quotaUpsell } from '../lib/upsell';
 import { track } from '../lib/analytics';
-import { usePhotoMaps, photoUri, pickPhoto, makePhotoMap, markPhotoUsedUp, photosLeft, photoPickerSupported, hasPhotoConsent, givePhotoConsent, SAMPLE_ID, type Picked } from '../lib/photoMaps';
+import { usePhotoMaps, photoUri, pickPhoto, makePhotoMap, photoPickerSupported, hasPhotoConsent, givePhotoConsent, SAMPLE_ID, type Picked } from '../lib/photoMaps';
 import { samplePhotoMap, SAMPLE_PHOTO } from '../content/photoMap';
 import type { StackProps } from '../navigation';
 
@@ -21,25 +21,23 @@ import type { StackProps } from '../navigation';
 export default function PhotoMapsScreen({ navigation }: StackProps<'PhotoMaps'>) {
   const t = useTheme();
   const d = useData();
-  const a = useAuth();
   const { width } = useWindowDimensions();
   const maps = usePhotoMaps();
   const [making, setMaking] = useState<string | null>(null);
-  const tier = d.member ? 'member' as const : a.isGuest ? 'guest' as const : 'free' as const;
-  const left = photosLeft(maps, tier);
   const tileW = Math.floor((width - space.xl * 2 - space.md) / 2);
 
   useEffect(() => { track('photomap_shown', { have: maps.list.length }); }, []);
 
-  // 製作中佔滿整頁、藏掉返回鈕：中途離開的話張數扣了、圖鑑卻不知道跑去哪
+  // 製作中佔滿整頁、藏掉返回鈕：中途離開的話次數扣了、圖鑑卻不知道跑去哪
   useLayoutEffect(() => { navigation.setOptions({ headerShown: !making, gestureEnabled: !making }); }, [making]);
   const usedUp = () => {
     if (quotaUpsell({ quota: true }, 'photo')) return;
-    Alert.alert('這個月的張數做完了', '下個月 1 號會自動補滿，做過的都還在。');
+    Alert.alert('今天的 AI 次數用完了', '明天 00:00 自動補滿，做過的圖鑑都還在。');
   };
 
   async function go(from: 'camera' | 'library') {
-    if (left === 0) { usedUp(); return; }
+    // 先擋再讓他挑：挑完、等了幾秒才說不行很掃興
+    if (d.progress.aiRemaining === 0) { usedUp(); return; }
     if (!(await hasPhotoConsent())) {
       const yes = await new Promise<boolean>(ok => Alert.alert('照片會傳給 AI 辨識',
         '你選的那張照片，會傳給 Anthropic 的 AI（Claude）找出裡面的東西。我們的伺服器不會保存照片，圖鑑只存在這台手機。\n\n請不要傳證件，或別人的臉。',
@@ -65,15 +63,15 @@ export default function PhotoMapsScreen({ navigation }: StackProps<'PhotoMaps'>)
   async function run(p: Picked) {
     setMaking(p.uri);
     const t0 = Date.now();
-    // 至少停一下再收：相簿還在往下滑的時候就跳提示，iOS 會整個 App 卡成黑畫面（張數用完、沒網路都是秒回）
+    // 至少停一下再收：相簿還在往下滑的時候就跳提示，iOS 會整個 App 卡成黑畫面（次數用完、沒網路都是秒回）
     const settle = () => new Promise(ok => setTimeout(ok, Math.max(0, 1200 - (Date.now() - t0))));
     try {
-      const r = await makePhotoMap(p, d.profile.startLevel, tier);
+      const r = await makePhotoMap(p, d.profile.startLevel, d.setAiRemaining);
       await settle();
       if ('reason' in r) {
         track('photomap_rejected');
         setMaking(null);
-        Alert.alert('這張做不成圖鑑', `${r.reason}\n\n沒有扣張數。`);
+        Alert.alert('這張做不成圖鑑', `${r.reason}\n\n沒有扣次數。`);
         return;
       }
       track('photomap_done', { n: maps.list.length + 1, ms: Date.now() - t0 });
@@ -82,7 +80,7 @@ export default function PhotoMapsScreen({ navigation }: StackProps<'PhotoMaps'>)
     } catch (e: any) {
       await settle();
       setMaking(null);
-      if (e?.quota) { markPhotoUsedUp(tier); usedUp(); return; }
+      if (e?.quota) { d.setAiRemaining(0); usedUp(); return; }
       track('photomap_failed');
       Alert.alert('沒有做成', e?.message ?? '請再試一次', [{ text: '先不用', style: 'cancel' }, { text: '用同一張再試', onPress: () => run(p) }]);
     }
@@ -99,10 +97,7 @@ export default function PhotoMapsScreen({ navigation }: StackProps<'PhotoMaps'>)
         <>
           <Button label="拍一張" icon="camera" style={{ marginTop: space.xl }} tapId="拍照圖鑑・拍照" onPress={() => go('camera')} />
           <Button label="從相簿挑" icon="images-outline" variant="secondary" style={{ marginTop: space.sm }} tapId="拍照圖鑑・相簿" onPress={() => go('library')} />
-          <T variant="small" color={t.sub} style={{ marginTop: space.md, textAlign: 'center' }}>
-            {left === 0 ? (tier === 'member' ? '這個月的張數做完了，下個月 1 號補滿' : '免費的張數做完了，做過的都還在')
-              : tier === 'member' ? `這個月還能做 ${left} 張` : `免費還能做 ${left} 張，不會用到每天的 AI 次數`}
-          </T>
+          <View style={{ marginTop: space.md }}><AiCost center color={t.sub} /></View>
           <T variant="caption" color={t.faint} style={{ marginTop: 4, textAlign: 'center' }}>
             照片會傳給 AI 辨識，我們不會留存。請不要拍證件和別人的臉。
           </T>

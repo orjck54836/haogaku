@@ -4,7 +4,7 @@
  * 為什麼做：AI 會話要自己想話題、還要打日文，試過的人累計中位數才 10 次。
  * 這個不用打字，成果是自己的東西，而且分享出去別人看得懂在玩什麼。
  *
- * prompt、張數規則在 functions/src/photoMap.ts，資料存在手機上（lib/photoMaps.ts）。
+ * prompt、每日張數上限在 functions/src/photoMap.ts，資料存在手機上（lib/photoMaps.ts）。
  */
 
 /**
@@ -13,8 +13,8 @@
  */
 export const PHOTO_MAP_ON: boolean = true;
 
-/** 只拿來顯示，真正的上限在 functions/src/photoMap.ts 的 PHOTO_LIMIT，要一起改 */
-export const PHOTO_SHOWN = { guest: 1, free: 3, memberMonthly: 30 };
+/** 做一張扣 1 次 AI。這個只拿來顯示，真正的上限在 functions/src/photoMap.ts 的 PHOTO_PER_DAY，要一起改 */
+export const PHOTO_PER_DAY_SHOWN = 20;
 
 export type PhotoWord = { ja: string; kana: string; zh: string; ex: { ja: string; kana: string; zh: string } | null };
 export type PhotoMapBody = { title: string; ja: string; caption: { ja: string; kana: string; zh: string }; words: PhotoWord[] };

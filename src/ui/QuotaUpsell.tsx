@@ -13,7 +13,6 @@ import { track } from '../lib/analytics';
 import { planById, guestLimits } from '../content/plans';
 import { wordMaps, FREE_MAP_COUNT } from '../content/wordMaps';
 import { topicPhotos } from './images';
-import { PHOTO_SHOWN } from '../content/photoMap';
 
 /**
  * 免費版額度用完時的面板（觸發見 lib/upsell.ts）。
@@ -56,15 +55,10 @@ export default function QuotaUpsell({ navigate }: { navigate: (name: string, par
   const lockedCount = wordMaps.length - FREE_MAP_COUNT;
 
   const report = req?.kind === 'report';
-  const photo = req?.kind === 'photo';
-  const title = photo
-    ? (a.isGuest ? `訪客的 ${PHOTO_SHOWN.guest} 張做完了` : `免費的 ${PHOTO_SHOWN.free} 張做完了`)
-    : report
+  const title = report
     ? (a.isGuest ? '這場記下來了，分析要綁定帳號才有' : '這場記下來了，今天的分析用完了')
     : '今天的 AI 次數用完了';
-  const sub = photo
-    ? `做過的圖鑑都還在，隨時可以看、可以考。${a.isGuest ? `綁定帳號之後免費張數變成 ${PHOTO_SHOWN.free} 張。` : ''}課程、讀物、單字複習照常免費。`
-    : report
+  const sub = report
     ? 'XP 和完成紀錄照算。明天會自動補滿，課程、讀物、單字複習也都照常免費。'
     : `你今天用完了 ${myAi} 次。明天 00:00 自動補滿，課程、讀物、單字複習照常免費。`;
 
@@ -105,9 +99,8 @@ export default function QuotaUpsell({ navigate }: { navigate: (name: string, par
 
             <T variant="eyebrow" color={t.primary} style={{ marginTop: space.xl, letterSpacing: 1 }}>{'訂閱後多的'}</T>
 
-            {photo ? <Perk icon="camera" title={`拍照變圖鑑每月 ${PHOTO_SHOWN.memberMonthly} 張`} body="大約每天都能把身邊的東西變成一張圖鑑" /> : null}
             <Perk icon="chatbubbles" title={`AI 每天 ${plus.aiPerDay} 次`}
-              body={`現在是 ${myAi} 次。大約 4〜6 場完整會話，分析每天 ${plus.reportsPerDay} 份`} />
+              body={`現在是 ${myAi} 次。會話、拍照變圖鑑、問ゆい都能用，分析每天 ${plus.reportsPerDay} 份`} />
 
             {/* 會員精選：一定要有圖。照片寬高給死（CLAUDE.md：鋪底 Image 要給 width/height） */}
             <View style={{ marginTop: space.lg, backgroundColor: t.surface2, borderRadius: radius.lg, padding: space.md }}>
@@ -136,7 +129,7 @@ export default function QuotaUpsell({ navigate }: { navigate: (name: string, par
             ) : null}
             <Button tapId="額度面板・看方案" label="看訂閱方案" variant={d.trialOffer ? 'outline' : undefined}
               icon="arrow-forward" style={{ marginTop: d.trialOffer ? space.sm : space.xl }} onPress={toPlans} />
-            <Button tapId="額度面板・明天再來" label={photo ? '先不用' : '明天再來'} variant="ghost" style={{ marginTop: space.xs }} onPress={close} />
+            <Button tapId="額度面板・明天再來" label="明天再來" variant="ghost" style={{ marginTop: space.xs }} onPress={close} />
           </ScrollView>
         </View>
       </View>

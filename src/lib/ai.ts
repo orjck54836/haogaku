@@ -180,8 +180,8 @@ export function aiExplain(x: ExplainChoiceIn | ExplainLineIn | ExplainAskIn | Ex
 
 // ---------- 拍照變圖鑑 ----------
 
-/** ok 為 false：照片糊掉或不適合，張數已經還回去了，reason 直接給使用者看 */
-export type PhotoMapReply = ({ ok: true } & PhotoMapBody | { ok: false; reason: string }) & { left: number };
+/** ok 為 false：照片糊掉或不適合，次數已經還回去了，reason 直接給使用者看 */
+export type PhotoMapReply = ({ ok: true } & PhotoMapBody | { ok: false; reason: string }) & { remaining: number };
 
 /**
  * 開發模式先找本機試玩伺服器（scripts/photo-map-server.ts），沒開才打正式後端：

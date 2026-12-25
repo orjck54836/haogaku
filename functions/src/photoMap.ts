@@ -126,34 +126,26 @@ export function cleanPhoto(r: any): PhotoResult | { ok: false; reason: string } 
 }
 
 /**
- * 可以做幾張。**和每天的 AI 次數分開算**：做一張約等於兩三則會話回覆的錢，混在一起的話
- * 次數的意思會變得不清楚；而「免費先做 3 張」比「用 3 次」好懂。
- * 免費和訪客是一輩子的張數（體驗用），會員是每月。src/content/photoMap.ts 的顯示數字要一起改。
+ * 做一張扣 1 次 AI（和會話、問ゆい同一個桶，使用者只要懂一種次數）。
+ * 但一張的成本約是一則會話回覆的兩倍，標準方案一天 60 次全拿去拍照的話，月成本會超過入袋，
+ * 所以另外加一道每天的上限，和會話分析的 reportsPerDay 同一個道理。
+ * src/content/photoMap.ts 的 PHOTO_PER_DAY_SHOWN 要一起改。
  */
-export const PHOTO_LIMIT = { guest: 1, free: 3, memberMonthly: 30 };
-/** 做不成的不算張數，但一天最多送這麼多次：不然一直送壞照片就是免費的看圖 AI */
+export const PHOTO_PER_DAY = 20;
+/** 做不成的會退次數，但一天最多送這麼多次：不然一直送壞照片就是免費的看圖 AI */
 export const PHOTO_TRIES_PER_DAY = 40;
-export type PhotoTier = 'guest' | 'free' | 'member';
-export type PhotoUsage = { free?: number; month?: string; count?: number; day?: string; tries?: number };
+export type PhotoUsage = { day?: string; count?: number; tries?: number };
 
-/** 扣一張。回傳要寫回去的紀錄和剩幾張；不能做了回 why */
-export function spendPhoto(u: PhotoUsage, tier: PhotoTier, day: string): { next: PhotoUsage; left: number } | { why: 'limit' | 'tries' } {
-  const month = day.slice(0, 7);
-  const count = u.month === month ? u.count ?? 0 : 0;
+/** 記一張。回傳要寫回去的紀錄；不能做了回 why。AI 次數另外由 useQuota 扣 */
+export function spendPhoto(u: PhotoUsage, day: string): { next: PhotoUsage } | { why: 'limit' | 'tries' } {
+  const count = u.day === day ? u.count ?? 0 : 0;
   const tries = u.day === day ? u.tries ?? 0 : 0;
-  const free = u.free ?? 0;
-  const limit = tier === 'member' ? PHOTO_LIMIT.memberMonthly : PHOTO_LIMIT[tier];
-  const used = tier === 'member' ? count : free;
-  if (used >= limit) return { why: 'limit' };
+  if (count >= PHOTO_PER_DAY) return { why: 'limit' };
   if (tries >= PHOTO_TRIES_PER_DAY) return { why: 'tries' };
-  const next: PhotoUsage = { free, month, count, day, tries: tries + 1 };
-  // 會員做的不算進免費那 3 張：訂閱過又回來的人，原本沒用完的還在
-  if (tier === 'member') next.count = count + 1; else next.free = free + 1;
-  return { next, left: limit - used - 1 };
+  return { next: { day, count: count + 1, tries: tries + 1 } };
 }
 
-/** 沒做成，把那一張還回去（tries 不還）。跨月了就不動：那個月的計數已經重來 */
-export function refundPhoto(u: PhotoUsage, tier: PhotoTier, day: string): PhotoUsage {
-  if (tier !== 'member') return { ...u, free: Math.max(0, (u.free ?? 0) - 1) };
-  return u.month === day.slice(0, 7) ? { ...u, count: Math.max(0, (u.count ?? 0) - 1) } : u;
+/** 沒做成，把那一張還回去（tries 不還）。跨日了就不動：計數已經重來 */
+export function refundPhoto(u: PhotoUsage, day: string): PhotoUsage {
+  return u.day === day ? { ...u, count: Math.max(0, (u.count ?? 0) - 1) } : u;
 }

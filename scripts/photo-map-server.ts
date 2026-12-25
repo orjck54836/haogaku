@@ -1,5 +1,5 @@
 /**
- * 拍照圖鑑的本機試玩伺服器。prompt、清理、張數規則都用 functions/src/photoMap.ts 那一份，
+ * 拍照圖鑑的本機試玩伺服器。prompt、清理、每日張數都用 functions/src/photoMap.ts 那一份，
  * 所以在這裡試到的品質就是部署後的品質，但不用部署、不動正式資料庫。
  *
  *   npx tsx scripts/photo-map-server.ts          真的叫 AI，要有 ANTHROPIC_API_KEY
@@ -7,10 +7,10 @@
  *
  * 選項：
  *   --lan      讓同一個 Wi-Fi 的手機也連得到。預設只有這台電腦（含模擬器）：開著的話同網路的人都能花你的 AI 錢
- *   --member   當成會員（每月 30 張）；不給就是免費 3 張
+ *   --member   當成會員（一天 60 次 AI）；不給就是免費 10 次
  *
  * App 在開發模式會先找這台伺服器，沒開才打正式後端（src/lib/ai.ts 的 aiPhotoMap）。
- * 張數記在記憶體，重開就歸零。
+ * 次數記在記憶體，重開就歸零。
  */
 import http from 'http';
 import Anthropic from '@anthropic-ai/sdk';
@@ -20,7 +20,7 @@ import { samplePhotoMap } from '../src/content/photoMap';
 
 const has = (f: string) => process.argv.includes(f);
 const mock = has('--mock');
-const tier = has('--member') ? 'member' as const : 'free' as const;
+let aiLeft = has('--member') ? 60 : 10;
 const key = process.env.ANTHROPIC_API_KEY;
 if (!key && !mock) {
   console.error('沒有 ANTHROPIC_API_KEY。要先看畫面可以加 --mock（不叫 AI）。');
@@ -37,10 +37,12 @@ const today = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 1
 async function make(body: any): Promise<{ status: number; json: any }> {
   const x = parsePhoto(body);
   if ('error' in x) return { status: 400, json: { code: 'invalid-argument', message: x.error } };
-  const s = spendPhoto(usage, tier, today());
-  if ('why' in s && s.why === 'tries') return { status: 400, json: { code: 'invalid-argument', message: '今天試太多次了，明天再來吧' } };
-  if ('why' in s) return { status: 429, json: { code: 'resource-exhausted', message: '張數做完了' } };
+  if (aiLeft <= 0) return { status: 429, json: { code: 'resource-exhausted', message: '今天的 AI 次數已用完，明天再來吧' } };
+  const s = spendPhoto(usage, today());
+  if ('why' in s) return { status: 400, json: { code: 'invalid-argument', message: '今天做太多張了，明天再來吧' } };
   usage = s.next;
+  aiLeft--;
+  const refund = () => { usage = refundPhoto(usage, today()); aiLeft++; };
   const t0 = Date.now();
   try {
     let tok = { inTok: 0, outTok: 0 };
@@ -57,11 +59,11 @@ async function make(body: any): Promise<{ status: number; json: any }> {
     const ntd = (tok.inTok * 0.1 + tok.outTok * 0.5) / 1e6 * 31.5;
     console.log(`${((Date.now() - t0) / 1000).toFixed(1)} 秒・照片 ${Math.round(x.data.length * 0.75 / 1024)}KB・input ${tok.inTok}・output ${tok.outTok}・約 NT$${ntd.toFixed(3)}`);
     if (r?.ok) console.log(`  「${r.title}」${r.words.map(w => `${w.ja}=${w.zh}`).join('、')}\n   ${r.caption.ja}`);
-    if (!r || !r.ok) usage = refundPhoto(usage, tier, today());
-    if (!r) return { status: 500, json: { code: 'internal', message: '這張沒做成，張數已經還給你，再試一次' } };
-    return { status: 200, json: { ...r, left: r.ok ? s.left : s.left + 1 } };
+    if (!r || !r.ok) refund();
+    if (!r) return { status: 500, json: { code: 'internal', message: '這張沒做成，次數已經還給你，再試一次' } };
+    return { status: 200, json: { ...r, remaining: aiLeft } };
   } catch (e: any) {
-    usage = refundPhoto(usage, tier, today());
+    refund();
     // 只印狀態和訊息：整包錯誤會把請求標頭（含金鑰）印出來
     console.error('AI 失敗：', e?.status ?? '', String(e?.message ?? e).slice(0, 300));
     return { status: 500, json: { code: 'internal', message: 'AI 暫時無法回應' } };
@@ -81,4 +83,4 @@ http.createServer((req, res) => {
     send(r.status, r.json);
   });
 }).listen(8787, has('--lan') ? '0.0.0.0' : '127.0.0.1', () =>
-  console.log(`拍照圖鑑試玩伺服器開好了（${mock ? '假資料' : '真的 AI'}・${tier === 'member' ? '會員' : '免費 3 張'}）。按 Ctrl+C 關掉。`));
+  console.log(`拍照圖鑑試玩伺服器開好了（${mock ? '假資料' : '真的 AI'}・AI ${aiLeft} 次）。按 Ctrl+C 關掉。`));

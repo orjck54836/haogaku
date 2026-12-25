@@ -1,7 +1,10 @@
 import { wordMaps, FREE_MAP_COUNT } from './wordMaps';
 import type { IconName } from '../ui';
 import { topics } from './topics';
-import { PHOTO_MAP_ON, PHOTO_SHOWN } from './photoMap';
+import { PHOTO_MAP_ON } from './photoMap';
+
+// 只寫次數的話看不出能拿來做什麼：大部分人不聊天，看到「60 次會話」會覺得和自己無關
+const PHOTO_USE = PHOTO_MAP_ON ? '（會話、拍照變圖鑑、問ゆい都能用）' : '（會話、問ゆい都能用）';
 
 // 從主題表算，不寫死：加主題時這兩處以前要手動改，漏改就是付費頁在講錯的數字。
 // 每個主題三堂（基本／道地／情境），每一階各一份
@@ -165,9 +168,8 @@ export const plans: Plan[] = [
       '單字本與間隔複習',
       `單字圖鑑 ${FREE_MAP_COUNT} 張`,
       '排行榜與等級',
-      `每天 ${FREE.aiPerDay} 次 AI`,
+      `每天 ${FREE.aiPerDay} 次 AI${PHOTO_USE}`,
       `每月約 ${sentencesOf(FREE.ttsCharsPerMonth)} 句雲端朗讀`,
-      ...(PHOTO_MAP_ON ? [`拍照變圖鑑：免費做 ${PHOTO_SHOWN.free} 張`] : []),
       '每天 1 份會話分析（保留最近 3 份）',
     ],
   },
@@ -180,8 +182,7 @@ export const plans: Plan[] = [
     icon: 'flash-outline',
     perks: [
       `會員精選全部開放：${wordMaps.length} 張單字圖鑑、例句、實戰測驗、情境對話（兩個方案相同）`,
-      ...(PHOTO_MAP_ON ? [`拍照變圖鑑：每月 ${PHOTO_SHOWN.memberMonthly} 張（兩個方案相同）`] : []),
-      '每天 60 次 AI（約 4〜6 場完整會話）',
+      `每天 60 次 AI${PHOTO_USE}`,
       '每月約 1,330 句朗讀',
       '會話分析保留最近 20 份',
     ],
@@ -195,8 +196,7 @@ export const plans: Plan[] = [
     icon: 'infinite-outline',
     perks: [
       `會員精選全部開放：${wordMaps.length} 張單字圖鑑、例句、實戰測驗、情境對話（兩個方案相同）`,
-      ...(PHOTO_MAP_ON ? [`拍照變圖鑑：每月 ${PHOTO_SHOWN.memberMonthly} 張（兩個方案相同）`] : []),
-      '每天 150 次 AI（約 12 場完整會話）',
+      `每天 150 次 AI${PHOTO_USE}`,
       '每月約 3,330 句朗讀',
       '會話分析保留完整歷史（200 份）',
     ],
