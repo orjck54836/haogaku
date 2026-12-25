@@ -13,6 +13,7 @@ import { track } from '../lib/analytics';
 import { planById, guestLimits } from '../content/plans';
 import { wordMaps, FREE_MAP_COUNT } from '../content/wordMaps';
 import { topicPhotos } from './images';
+import { PHOTO_SHOWN } from '../content/photoMap';
 
 /**
  * 免費版額度用完時的面板（觸發見 lib/upsell.ts）。
@@ -31,7 +32,7 @@ import { topicPhotos } from './images';
  * 用 Modal 不用 navigation 的一頁：它要蓋在會話頁、小考頁上面，關掉之後原本的畫面還在。
  * 漏斗：quota_upsell_shown {kind} → quota_upsell_plans {kind}。
  */
-export default function QuotaUpsell({ navigate }: { navigate: (name: string) => void }) {
+export default function QuotaUpsell({ navigate }: { navigate: (name: string, params?: object) => void }) {
   const t = useTheme();
   const d = useData();
   const a = useAuth();
@@ -55,10 +56,15 @@ export default function QuotaUpsell({ navigate }: { navigate: (name: string) => 
   const lockedCount = wordMaps.length - FREE_MAP_COUNT;
 
   const report = req?.kind === 'report';
-  const title = report
+  const photo = req?.kind === 'photo';
+  const title = photo
+    ? (a.isGuest ? `訪客的 ${PHOTO_SHOWN.guest} 張做完了` : `免費的 ${PHOTO_SHOWN.free} 張做完了`)
+    : report
     ? (a.isGuest ? '這場記下來了，分析要綁定帳號才有' : '這場記下來了，今天的分析用完了')
     : '今天的 AI 次數用完了';
-  const sub = report
+  const sub = photo
+    ? `做過的圖鑑都還在，隨時可以看、可以考。${a.isGuest ? `綁定帳號之後免費張數變成 ${PHOTO_SHOWN.free} 張。` : ''}課程、讀物、單字複習照常免費。`
+    : report
     ? 'XP 和完成紀錄照算。明天會自動補滿，課程、讀物、單字複習也都照常免費。'
     : `你今天用完了 ${myAi} 次。明天 00:00 自動補滿，課程、讀物、單字複習照常免費。`;
 
@@ -71,6 +77,14 @@ export default function QuotaUpsell({ navigate }: { navigate: (name: string) => 
     track('quota_upsell_plans', { kind: req?.kind ?? '' });
     close();
     navigate('Plans');
+  }
+
+  // 直接到購買頁：試用幾天、之後扣多少、怎麼取消，都在那一頁講
+  function toTrial() {
+    if (!d.trialOffer) return;
+    track('trial_offer_tap', { from: 'quota' });
+    close();
+    navigate('Purchase', { planId: d.trialOffer.planId });
   }
 
   return (
@@ -91,6 +105,7 @@ export default function QuotaUpsell({ navigate }: { navigate: (name: string) => 
 
             <T variant="eyebrow" color={t.primary} style={{ marginTop: space.xl, letterSpacing: 1 }}>{'訂閱後多的'}</T>
 
+            {photo ? <Perk icon="camera" title={`拍照變圖鑑每月 ${PHOTO_SHOWN.memberMonthly} 張`} body="大約每天都能把身邊的東西變成一張圖鑑" /> : null}
             <Perk icon="chatbubbles" title={`AI 每天 ${plus.aiPerDay} 次`}
               body={`現在是 ${myAi} 次。大約 4〜6 場完整會話，分析每天 ${plus.reportsPerDay} 份`} />
 
@@ -115,8 +130,13 @@ export default function QuotaUpsell({ navigate }: { navigate: (name: string) => 
             <Perk icon="volume-high" title={`雲端朗讀每月約 ${Math.round(plus.ttsCharsPerMonth / 30).toLocaleString()} 句`}
               body="自然的真人音色，單字、例句、會話都能一直播" />
 
-            <Button tapId="額度面板・看方案" label="看訂閱方案" icon="arrow-forward" style={{ marginTop: space.xl }} onPress={toPlans} />
-            <Button tapId="額度面板・明天再來" label="明天再來" variant="ghost" style={{ marginTop: space.xs }} onPress={close} />
+            {/* 還沒試過的人先給試用：剛撞到上限的這一刻，現在就能繼續用比看價錢有用 */}
+            {d.trialOffer ? (
+              <Button tapId="額度面板・試用" label={`免費試用會員 ${d.trialOffer.days} 天`} icon="arrow-forward" style={{ marginTop: space.xl }} onPress={toTrial} />
+            ) : null}
+            <Button tapId="額度面板・看方案" label="看訂閱方案" variant={d.trialOffer ? 'outline' : undefined}
+              icon="arrow-forward" style={{ marginTop: d.trialOffer ? space.sm : space.xl }} onPress={toPlans} />
+            <Button tapId="額度面板・明天再來" label={photo ? '先不用' : '明天再來'} variant="ghost" style={{ marginTop: space.xs }} onPress={close} />
           </ScrollView>
         </View>
       </View>

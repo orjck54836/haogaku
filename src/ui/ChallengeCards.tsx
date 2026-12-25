@@ -5,9 +5,7 @@ import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { T } from './index';
 import { useTheme, space, radius, fonts } from '../theme';
-import { useData } from '../state/data';
 import { useIncomingCount } from '../lib/arena';
-import { jlptLabel } from '../lib/placement';
 import { RootStack } from '../navigation';
 import PhotoBlock from './PhotoBlock';
 import Glow from './Glow';
@@ -26,44 +24,29 @@ import { uiPhotos } from './images';
  * **排名賽那張平常不出現，只有收到戰帖時才掛**（2026-12-15）：30 天 4 場、0 場結算、3 場過期——
  * 活躍的人太少，發出去的戰帖等不到人應戰，首頁第一屏給它一整格是在推一個玩不起來的東西。
  * 有人下戰帖時還是要看得到（不應戰就過期）。入口另外留在「我的」酒紅卡和排行榜分頁。
+ *
+ * **程度測驗那張 2026-12-20 搬走了**：併進首頁頂端段位條的右半（ui/RankCard.tsx 的 RankStrip）。
  */
-export default function ChallengeCards({ style, hidePlacement }: {
-  style?: object;
-  /** 首頁上方已經掛著「去測驗」提示時藏掉測驗那張：同一個功能在首頁只出現一次 */
-  hidePlacement?: boolean;
-}) {
+export default function ChallengeCards({ style }: { style?: object }) {
   const t = useTheme();
-  const d = useData();
   const nav = useNavigation<NativeStackNavigationProp<RootStack>>();
   const battles = useIncomingCount();
-  const p = d.progress.placement;
-  // 兩張都不用掛的時候整塊拿掉，不然白面板上會留一段 marginTop 的空白
-  if (hidePlacement && !battles) return null;
+  // 沒有戰帖就整塊拿掉，不然白面板上會留一段 marginTop 的空白
+  if (!battles) return null;
 
   return (
     <View style={[{ flexDirection: 'row', gap: space.md }, style]}>
-      {hidePlacement ? null : <Tile
-        tapId="首頁｜程度測驗"
-        label={p ? `日語程度 ${p.cefr}，再測一次` : '程度測驗'}
-        icon="speedometer"
-        photo={uiPhotos.placement}
-        eyebrow="程度測驗"
-        big={p ? p.cefr : '測測看'}
-        sub={p ? `約 ${p.vocab.toLocaleString()} 字 · ${jlptLabel(p.vocab)}` : '20 題測出詞彙量'}
-        onPress={() => nav.navigate('Placement', { from: 'home' })}
-        glow={!p}
-      />}
-      {battles ? <Tile
+      <Tile
         tapId="首頁｜排名賽"
-        label={battles ? `排名賽，${battles} 封戰帖` : '排名賽'}
+        label={`排名賽，${battles} 封戰帖`}
         icon="flash"
         photo={uiPhotos.arena}
         eyebrow="排名賽"
-        big={battles ? `${battles} 封戰帖` : '單字對決'}
-        sub={battles ? '3 天內要應戰' : '挑戰榜上的人搶勝點'}
-        badge={battles ? '戰' : undefined}
+        big={`${battles} 封戰帖`}
+        sub="3 天內要應戰"
+        badge="戰"
         onPress={() => nav.navigate('Leaderboard', { tab: 'arena' })}
-      /> : null}
+      />
     </View>
   );
 

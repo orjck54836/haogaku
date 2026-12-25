@@ -317,6 +317,10 @@
           </div>
           <div class="panel"><h3>登入方式</h3><div id="providers" class="bars"></div></div>
         </div>
+        <div class="panel" style="margin-top:14px">
+          <div class="ptitle"><h3>免費試用（30 天）</h3><span class="faint" id="uTrialNote"></span></div>
+          <div class="scroll"><table><thead><tr><th>日期</th><th>看到邀請</th><th>按了試用</th><th>試用開始</th><th>扣款前提醒</th><th>去取消</th><th>沒續訂</th></tr></thead><tbody id="uTrialDays"></tbody></table></div>
+        </div>
         <details class="help"><summary>「帳號」不是下載數</summary><p>「帳號」是打開過 App 的人（每人至少一個匿名帳號），
           下載數在 App Store Connect →「分析」。刪掉重裝的訪客會多算一個。</p></details>
       </div>
@@ -1843,6 +1847,15 @@ function renderArena() {
   const sumOf = (field) => { const m = {}; for (const d of fd) for (const [x, n] of Object.entries(d[field] ?? {})) m[x] = (m[x] ?? 0) + n; return m; };
   bars('aFrom', Object.entries(sumOf('from')).sort((x, y) => y[1] - x[1]));
   let st = 0, fin = 0;
+  // 會員試用：放在使用者頁，資料同樣來自 featureDays
+  const trialOf = d => ['offer_shown', 'offer_tap', 'start', 'ending_shown', 'manage', 'ended_shown'].map(x => d.e?.['trial_' + x] ?? 0);
+  const trialDays = fd.map(d => [d.date, trialOf(d)]).filter(([, v]) => v.some(Boolean));
+  const trialSum = trialDays.reduce((s, [, v]) => s.map((x, i) => x + v[i]), [0, 0, 0, 0, 0, 0]);
+  const fromText = Object.entries(sumOf('trialTap')).sort((x, y) => y[1] - x[1]).map(([x, n]) => `${esc(x)} ${n}`).join('、');
+  $('uTrialNote').innerHTML = `現在試用中 ${stats.paid?.trialing ?? 0} 人${fromText ? `・按試用的從 ${fromText}` : ''}`;
+  $('uTrialDays').innerHTML = trialDays.slice().reverse().map(([day, v]) =>
+    `<tr><td>${esc(day)}</td>${v.map(x => `<td>${x}</td>`).join('')}</tr>`).join('')
+    || '<tr><td colspan="7" class="faint">試用上線之後才開始記</td></tr>';
   $('aPlDays').innerHTML = fd.slice().reverse().filter(d => d.e?.placement_start || d.e?.placement_finish).map(d => {
     const s = d.e.placement_start ?? 0, f = d.e.placement_finish ?? 0;
     st += s; fin += f;
@@ -1973,7 +1986,7 @@ function render(rows) {
   </tr>`).join('') : '<tr><td colspan="12" class="faint">這段期間還沒有任何用量</td></tr>';
 }
 
-const KIND_LABEL = { chat: '會話', report: '分析', lesson: '課程', example: '例句', quiz: '小考', explain: '解說' };
+const KIND_LABEL = { chat: '會話', report: '分析', lesson: '課程', example: '例句', quiz: '小考', explain: '解說', photo: '拍照圖鑑' };
 
 /**
  * 每人每日的矩陣。資料就是 costs/{uid}_{日期}，一筆文件剛好是一格，不用另外記。

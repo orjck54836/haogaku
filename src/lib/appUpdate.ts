@@ -36,10 +36,19 @@ function loadApplication() {
   return cached;
 }
 
+/**
+ * 商店上的版號和安裝檔裡寫的不一樣的那幾版：安裝檔 → 商店。
+ *
+ * build 37 打包時是 1.0.10，在 App Store Connect 上架時填的是 1.1.0。照字面比的話，
+ * 裝了最新版的人每天都會被叫去更新，到了商店卻沒東西可更新。
+ * 安裝檔改不了，只能在這裡認。送審前先對過 app.json 和商店的版號，這張表就不必再加。
+ */
+const STORE_NAME: Record<string, string> = { '1.0.10': '1.1.0' };
+
 export function installedVersion(): string | null {
   const A = loadApplication();
   const v = A?.nativeApplicationVersion;
-  return typeof v === 'string' && v ? v : null;
+  return typeof v === 'string' && v ? STORE_NAME[v] ?? v : null;
 }
 
 /** 「1.0.10」要比「1.0.9」新，不能用字串比 */

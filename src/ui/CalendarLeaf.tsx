@@ -5,7 +5,7 @@ import { useTheme, radius } from '../theme';
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 
 /**
- * 一張撕頁日曆（日めくり）：黑色裝訂條印月份、大數字是日期、下面是曜日。
+ * 一張撕頁日曆（日めくり）：深酒紅裝訂條（和首頁掛曆同色，黑不在品牌色裡）印月份、大數字是日期、下面是曜日。
  * 今日の日本原本的版面和流行語卡幾乎一樣（標籤＋明體大字＋箭頭），兩張疊在一起分不出是兩件事；
  * 日曆頁是一眼就認得出「這是日期」的形狀。
  *
@@ -22,7 +22,7 @@ export default function CalendarLeaf({ date, size = 'lg', holiday }: {
   const lg = size === 'lg';
   return (
     <View style={{ width: lg ? 88 : 54, borderRadius: lg ? radius.lg : radius.md, overflow: 'hidden', backgroundColor: t.surface2 }}>
-      <View style={{ backgroundColor: t.ink, height: lg ? 26 : 18, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: lg ? 8 : 0 }}>
+      <View style={{ backgroundColor: t.shell, height: lg ? 26 : 18, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: lg ? 8 : 0 }}>
         {/* 裝訂孔：只有大的那張畫，小的畫了只是兩個看不清的點 */}
         {lg ? <View style={{ width: 5, height: 5, borderRadius: radius.pill, backgroundColor: 'rgba(255,255,255,0.35)' }} /> : null}
         <T style={{ fontSize: lg ? 13 : 10, lineHeight: lg ? 16 : 13, fontWeight: '800', color: '#FFFFFF' }}>{`${m}月`}</T>

@@ -1,6 +1,7 @@
 import { wordMaps, FREE_MAP_COUNT } from './wordMaps';
 import type { IconName } from '../ui';
 import { topics } from './topics';
+import { PHOTO_MAP_ON, PHOTO_SHOWN } from './photoMap';
 
 // 從主題表算，不寫死：加主題時這兩處以前要手動改，漏改就是付費頁在講錯的數字。
 // 每個主題三堂（基本／道地／情境），每一階各一份
@@ -120,17 +121,6 @@ export type Plan = {
   /** 印在方案卡上的漢字章 */
   kanji: string;
   /**
-   * 免費試用天數。0 或未填代表沒有試用（**目前兩個方案都沒有**）。
-   *
-   * 這個欄位只管**文案**，真正的試用是 App Store Connect 訂閱項目底下的
-   * 「推薦優惠（Introductory Offer）」。兩邊一定要一致：
-   * 這裡寫 7 天而 ASC 沒設，使用者會被當場扣款卻以為免費——那是價格標示不實，
-   * 退件之外還會換來退款和一星。反過來 ASC 設了這裡沒寫只是少講一個好處。
-   *
-   * 要恢復試用：先在 ASC 建好推薦優惠，生效之後再把天數填回來。
-   */
-  trialDays?: number;
-  /**
    * App Store Connect 裡的產品 ID。
    * 兩個方案 × 兩種週期共四個，要先在 App Store Connect 和 Google Play
    * 建好同名的訂閱項目，IAP 才找得到。
@@ -138,12 +128,35 @@ export type Plan = {
   productId?: { monthly: string; yearly: string };
 };
 
+/**
+ * 一句日文的平均字數，把「字數」換算成使用者有感的「句數」。
+ * 單純寫 40,000 字元沒有人換算得出來那是多少。
+ */
+export const CHARS_PER_SENTENCE = 30;
+
+/**
+ * 朗讀字數約等於幾句。
+ *
+ * **無條件捨去到十位**，不是四捨五入：規則頁上的數字只能比實際的少，不能比實際的多。
+ * 算出 266 句卻寫 270，就是一句我們兌現不了的承諾。
+ * 捨去到百位會讓免費方案從 260 掉到 200，和方案卡上寫的對不起來——
+ * 兩頁寫不同的數字，正是使用者會拿來質疑的地方。
+ */
+export const sentencesOf = (chars: number) =>
+  Math.floor(chars / CHARS_PER_SENTENCE / 10) * 10;
+
+/**
+ * 免費版的用量。下面的文案從這裡算，不另外寫死：額度 2026-12-01 放寬成 10 次＋8k 字時文案沒跟著改，
+ * 方案頁有將近一個月都寫著「每天 5 次、約 100 句」，把自己寫小氣了
+ */
+const FREE = { aiPerDay: 10, reportsPerDay: 1, ttsCharsPerMonth: 8_000 };
+
 export const plans: Plan[] = [
   {
     id: 'free', name: '免費版', kana: 'フリー', kanji: '學',
     tagline: '所有課程與讀物完全免費',
     monthly: 0, yearly: 0,
-    aiPerDay: 10, reportsPerDay: 1, ttsCharsPerMonth: 8_000,
+    ...FREE,
     icon: 'leaf-outline',
     perks: [
       `${TOPIC_COUNT}・${LESSON_COUNT}`,
@@ -152,8 +165,9 @@ export const plans: Plan[] = [
       '單字本與間隔複習',
       `單字圖鑑 ${FREE_MAP_COUNT} 張`,
       '排行榜與等級',
-      '每天 5 次 AI 會話',
-      '每月約 100 句雲端朗讀',
+      `每天 ${FREE.aiPerDay} 次 AI`,
+      `每月約 ${sentencesOf(FREE.ttsCharsPerMonth)} 句雲端朗讀`,
+      ...(PHOTO_MAP_ON ? [`拍照變圖鑑：免費做 ${PHOTO_SHOWN.free} 張`] : []),
       '每天 1 份會話分析（保留最近 3 份）',
     ],
   },
@@ -166,6 +180,7 @@ export const plans: Plan[] = [
     icon: 'flash-outline',
     perks: [
       `會員精選全部開放：${wordMaps.length} 張單字圖鑑、例句、實戰測驗、情境對話（兩個方案相同）`,
+      ...(PHOTO_MAP_ON ? [`拍照變圖鑑：每月 ${PHOTO_SHOWN.memberMonthly} 張（兩個方案相同）`] : []),
       '每天 60 次 AI（約 4〜6 場完整會話）',
       '每月約 1,330 句朗讀',
       '會話分析保留最近 20 份',
@@ -180,6 +195,7 @@ export const plans: Plan[] = [
     icon: 'infinite-outline',
     perks: [
       `會員精選全部開放：${wordMaps.length} 張單字圖鑑、例句、實戰測驗、情境對話（兩個方案相同）`,
+      ...(PHOTO_MAP_ON ? [`拍照變圖鑑：每月 ${PHOTO_SHOWN.memberMonthly} 張（兩個方案相同）`] : []),
       '每天 150 次 AI（約 12 場完整會話）',
       '每月約 3,330 句朗讀',
       '會話分析保留完整歷史（200 份）',
@@ -235,23 +251,6 @@ export const IAP_AVAILABLE = true;
  * 真正的數字在 functions/src/index.ts 的 GUEST_ALLOWANCE，這裡只負責顯示，要一起改。
  */
 export const guestLimits = { aiPerDay: 5, reportsPerDay: 0, ttsCharsPerMonth: 500 };
-
-/**
- * 一句日文的平均字數，把「字數」換算成使用者有感的「句數」。
- * 單純寫 40,000 字元沒有人換算得出來那是多少。
- */
-export const CHARS_PER_SENTENCE = 30;
-
-/**
- * 朗讀字數約等於幾句。
- *
- * **無條件捨去到十位**，不是四捨五入：規則頁上的數字只能比實際的少，不能比實際的多。
- * 算出 266 句卻寫 270，就是一句我們兌現不了的承諾。
- * 捨去到百位會讓免費方案從 260 掉到 200，和方案卡上寫的對不起來——
- * 兩頁寫不同的數字，正是使用者會拿來質疑的地方。
- */
-export const sentencesOf = (chars: number) =>
-  Math.floor(chars / CHARS_PER_SENTENCE / 10) * 10;
 
 export const planById = (id: PlanId) => plans.find(p => p.id === id) ?? plans[0];
 

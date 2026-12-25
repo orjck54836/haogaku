@@ -1,6 +1,7 @@
 import { ReactNode } from 'react';
 import { View, Image, Text } from 'react-native';
 import Svg, { Path, Defs, Pattern, Rect } from 'react-native-svg';
+import { installedVersion } from '../lib/appUpdate';
 import Constants from 'expo-constants';
 import { useTheme, space, radius, fonts, type, tintedShadow } from '../theme';
 
@@ -134,7 +135,9 @@ export function PageHeader({ title, ja, subtitle, right }: { title: string; ja?:
 
 // 讀 app.json 的 version，不寫死：以前首頁和「我的」各寫一份 v1.0.2，
 // 升了三次版都沒人記得改，畫面上的版號和送審的對不起來
-export const APP_VERSION = String(Constants.expoConfig?.version ?? '');
+// 正式版讀安裝檔的版號：OTA 是用現在的 app.json 發的，已經打包 1.1.1 時推更新，
+// 商店 1.1.0 的人頁尾也會變成 1.1.1。Expo Go 讀到的是它自己的版號，開發時才用 app.json
+export const APP_VERSION = (__DEV__ ? null : installedVersion()) ?? String(Constants.expoConfig?.version ?? '');
 
 export function BrandFooter({ text = `皓學日語 v${APP_VERSION}` }: { text?: string }) {
   const t = useTheme();

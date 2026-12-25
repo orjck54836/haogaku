@@ -645,6 +645,29 @@ export const exampleOf = (id: string) => {
   return e ? { sentence: e[0], fill: e[1], zh: e[2] } : null;
 };
 
+/**
+ * 程度測驗用的拼字題：**空格只挖詞幹，活用語尾留在句子裡**（「傘を電車に＿ました。」填 わすれ）。
+ *
+ * 2026-12-15 後台：第 2 帶拼字題答對率 8%，比更難的第 3 帶（25%）還低；選擇題是 68%。
+ * 第 2 帶 30 個字裡有 14 個空格是活用形（わすれました、ひっこします、こまって…），
+ * 初學者認得「わすれる」也排不出「わすれました」六格——量到的是活用，不是詞彙量，
+ * 而程度測驗只量詞彙（結果頁也這樣講）。
+ *
+ * 詞幹＝辭書形和活用形相同的開頭（わすれる／わすれました → わすれ，こまる／こまって → こま）。
+ * 少於 2 個字就照舊挖整個（くる／きます、みる／みます：只剩一格等於送分）。
+ * **排名賽不用這個**：那邊由後端產題和對答案，改了要新舊 App 一起換，而且對戰本來就該考到活用。
+ */
+export const placementExampleOf = (id: string) => {
+  const e = exampleOf(id);
+  const v = vocabById(id);
+  if (!e || !v || e.fill === v.kana) return e;
+  let n = 0;
+  while (n < e.fill.length && n < v.kana.length && e.fill[n] === v.kana[n]) n++;
+  if (n < 2 || n === e.fill.length) return e;
+  const tail = e.fill.slice(n);
+  return { ...e, sentence: e.sentence.replace('＿', '＿' + tail), fill: e.fill.slice(0, n) };
+};
+
 /** 長得像、或只差濁點／大小寫的假名。干擾格優先從這裡挑：亂數挑的字一眼就看得出不是 */
 const LOOKALIKE: string[] = [
   'かが', 'きぎ', 'くぐ', 'けげ', 'こご', 'さざ', 'しじ', 'すず', 'せぜ', 'そぞ', 'ただ', 'ちぢ', 'つづっ', 'てで', 'とど',

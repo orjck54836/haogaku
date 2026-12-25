@@ -3,12 +3,13 @@ import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { doc, getDoc, setDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { syncPlan, freeEntitlement, type Entitlement } from '../lib/iap';
+import { syncPlan, freeEntitlement, fetchTrialOffer, iapSupported, type Entitlement, type TrialOffer } from '../lib/iap';
 import { useAuth } from './auth';
+import { loadPhotoMaps } from '../lib/photoMaps';
 import { LevelId } from '../content/types';
-import { today, addDays, yesterday } from '../lib/date';
+import { today, addDays, yesterday, dayString } from '../lib/date';
 import { setSpeechRate } from '../lib/speech';
-import { rankOf, checkinXp, JLPT_XP, MAP_QUIZ_XP, MAP_TALK_XP, CHAPTER_REVIEW_XP, LEGACY_CHECKIN_XP } from '../lib/rank';
+import { rankOf, checkinXp, JLPT_XP, MAP_QUIZ_XP, MAP_TALK_XP, MACHINE_XP, CHAPTER_REVIEW_XP, EAT_VISIT_XP, EAT_VISIT_DAILY, LEGACY_CHECKIN_XP } from '../lib/rank';
 import { drawLuck, pickPhrase, luckLines, LUCKS, Luck } from '../content/omikuji';
 
 export type OmikujiDraw = {
@@ -35,7 +36,7 @@ import { practicedToday, reminderHour, setYuiReminder, setStreakReminder } from 
 import { InboxMsg, nextDelivery, parseInbox, YUI_SCENARIO, yuiEventFor, yuiDailyFor, yuiSeasonFor, yuiWeeklyFor, yuiQuizInvite, EVENT_DELAY_MS, INBOX_TTL_MS } from '../lib/inbox';
 import { LessonMiss, MAX_MISSES, missKey, mapMissKey, quizMaterial, QUIZ_MIN } from '../lib/learner';
 import { scenarioById } from '../content/scenarios';
-import { PlanId, planById, guestLimits } from '../content/plans';
+import { PlanId, planById, guestLimits, plans, IAP_AVAILABLE } from '../content/plans';
 import { HabitEntry, habitEntry, parseHabitLog, MAX_HABIT_LOG } from '../lib/habits';
 import { SavedReport, addReport, trimReports, makeReport, retentionOf, fetchReports, pushReport, dropReport, pruneReports, ChatNote, addChatNote } from '../lib/reports';
 import type { ChatReport } from '../lib/ai';
@@ -184,12 +185,23 @@ export type Progress = {
    * 不放進 completed：那份是「完成課程」的統計，混進去數字會灌水。2026-12-11 才加
    */
   practice: Record<string, { n: number; at: number }>;
+  /** 「看懂日本」的機器玩完幾次、最多幾關一次到位，key 是機器 id（見 content/ticketMachine.ts）。2026-12-25 才加 */
+  machines: Record<string, { n: number; at: number; best: number }>;
   /**
    * 章末總複習（lib/chapterReview.ts），key 是 `reviewKey()`（目標＋這章第一個主題 id，章號會變不能當 key）。
    * `ok`／`q` 是最近一次的成績、`best` 是最好的那次。不放進 completed，理由同 practice。2026-12-15 才加
    */
   chapterReview: Record<string, ChapterReviewRecord>;
+  /**
+   * 日本美食收藏和去過的店，key 是 HOT PEPPER 的店家 id。只存畫面列清單用得到的名字和地區，
+   * 營業時間這類會變的資料點進去才向後端拿（`fetchShop`）。2026-12-20 才加
+   */
+  eats: Record<string, EatRecord>;
 };
+/** visits 是按過幾次「我去過了」，firstVisit 是第一次的時間（美食地圖照它排） */
+export type EatRecord = { name: string; area: string; genre: string; saved: boolean; visits: number; firstVisit: number; at: number;
+  /** 自己給這家的評價（台灣旅客評價，彙總在後端 eatStats）。存一份在本機是為了重開能看到「你評了推薦」 */
+  rec?: 'up' | 'ok' | 'down'; tags?: string[] };
 export type ChapterReviewRecord = { n: number; at: number; ok: number; q: number; best: number };
 /**
  * `miss` 是**最近一次還答錯的詞**：答對就移掉，所以它是「現在還不會」的那份。
@@ -240,6 +252,26 @@ function parseMapTalk(v: unknown): Record<string, { n: number; at: number }> {
   return out;
 }
 
+function parseMachines(v: unknown): Record<string, { n: number; at: number; best: number }> {
+  return Object.fromEntries(Object.entries(parseMapTalk(v)).map(([k, r]) => {
+    const best = (v as Record<string, any>)[k].best;
+    return [k, { ...r, best: typeof best === 'number' ? best : 0 }];
+  }));
+}
+
+function parseEats(v: unknown): Record<string, EatRecord> {
+  if (!v || typeof v !== 'object') return {};
+  const out: Record<string, EatRecord> = {};
+  const num = (x: unknown) => (typeof x === 'number' ? x : 0);
+  const str = (x: unknown) => (typeof x === 'string' ? x : '');
+  for (const [k, r] of Object.entries(v as Record<string, any>)) {
+    if (!r || typeof r.name !== 'string') continue;
+    out[k] = { name: r.name, area: str(r.area), genre: str(r.genre), saved: !!r.saved, visits: num(r.visits), firstVisit: num(r.firstVisit), at: num(r.at),
+      ...(['up', 'ok', 'down'].includes(r.rec) ? { rec: r.rec, tags: Array.isArray(r.tags) ? r.tags.filter((x: unknown) => typeof x === 'string') : [] } : {}) };
+  }
+  return out;
+}
+
 function parseChapterReview(v: unknown): Record<string, ChapterReviewRecord> {
   if (!v || typeof v !== 'object') return {};
   const out: Record<string, ChapterReviewRecord> = {};
@@ -273,7 +305,7 @@ const emptyStore: Store = {
   profile: { onboarded: false, nickname: '', jaName: '', intro: '', photo: '', goal: 'travel', startLevel: 'L2', dailyGoal: 50, speechRate: 1.0, leaderboard: true, plan: 'free' },
   progress: { completed: [], xp: 0, streak: 0, lastDay: null, todayXp: { date: '', xp: 0 }, resume: null, chats: 0, aiRemaining: null, review: emptyReview, chatNotes: [], inbox: null, yuiWelcomed: false, yuiEventDay: null, yuiDailyDay: null, misses: [], lessonLog: [], quizDay: null, habitLog: [],
     // 新的人先送一張：第一週最容易斷，斷在第三天的人幾乎不會再開始第二次
-    days: [], frozenDays: [], freezes: 1, checkins: 0, lastCheckin: null, omikuji: null, omikujiSeen: [], jlpt: {}, jlptXp: [], placement: null, placementLog: [], mapQuiz: {}, mapTalk: {}, practice: {}, chapterReview: {} },
+    days: [], frozenDays: [], freezes: 1, checkins: 0, lastCheckin: null, omikuji: null, omikujiSeen: [], jlpt: {}, jlptXp: [], placement: null, placementLog: [], mapQuiz: {}, mapTalk: {}, practice: {}, machines: {}, chapterReview: {}, eats: {} },
   words: [],
   reports: [],
 };
@@ -379,6 +411,10 @@ type DataCtx = Store & {
    * 只拿來開零成本的內容，要花錢的額度一律後端判斷。
    */
   member: boolean;
+  /** 在 App Store 免費試用裡、還沒扣過款。`member` 這時也是 true */
+  trialActive: boolean;
+  /** 這個 Apple ID 還能用的免費試用（天數和價錢都是商店回的）。沒有、用過了、問不到都是 null */
+  trialOffer: TrialOffer | null;
   loaded: boolean;
   /**
    * 手機上沒有快取、雲端又讀不到。這時**不能當成新使用者**：照常進引導頁的話，
@@ -439,10 +475,18 @@ type DataCtx = Store & {
   finishMapQuiz: (mapId: string, right: string[], wrong: string[], total: number) => number;
   /** 情境對話練完一輪，回傳拿到的 XP（只有第一次有） */
   finishMapTalk: (mapId: string) => number;
+  /** 「看懂日本」的機器玩完一輪。回傳拿到的 XP（每台只有第一次有） */
+  finishMachine: (id: string, perfect: number) => number;
   /** 課後練習演完一場（主題 id）。同一場呼叫兩次也只記一次由呼叫端負責 */
   finishPractice: (topicId: string) => void;
   /** 章末總複習做完：記成績、答對的錯題移掉。回傳這次的完成 XP（只有第一次做完給） */
   finishChapterReview: (key: string, score: { ok: number; q: number }, resolvedMisses: string[]) => number;
+  /** 日本美食：收藏／取消收藏一家店（想去的店） */
+  toggleEatSaved: (shop: { id: string; name: string; genre: string }, area: string) => void;
+  /** 日本美食「我去過了」。回這次拿到的 XP（每家第一次、一天最多 EAT_VISIT_DAILY 家） */
+  visitEat: (shop: { id: string; name: string; genre: string }, area: string) => number;
+  /** 記下自己給這家店的評價（送後端由畫面負責，這裡只存本機那份） */
+  setEatReview: (shopId: string, rec: 'up' | 'ok' | 'down', tags: string[]) => void;
   savePlacement: (r: PlacementResult, q?: PlacementQ[], from?: string) => void;
   /** 今天簽到＝抽籤。已經簽過回 null（今天的結果在 progress.omikuji） */
   checkin: () => OmikujiDraw | null;
@@ -454,8 +498,12 @@ const Ctx = createContext<DataCtx | null>(null);
 
 export function DataProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
+  // ゆい小考要認得拍照圖鑑裡還不會的詞，所以登入就先讀，不等他打開那一頁
+  useEffect(() => { if (user?.uid) loadPhotoMaps(); }, [user?.uid]);
   const [store, setStore] = useState<Store>(emptyStore);
   const [entitlement, setEntitlement] = useState<Entitlement>(freeEntitlement);
+  const [trialOffer, setTrialOffer] = useState<TrialOffer | null>(null);
+  const offerAt = useRef(0);
   const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [reload, setReload] = useState(0);
@@ -791,8 +839,22 @@ export function DataProvider({ children }: { children: ReactNode }) {
   /** 方案對完順手把次數也對一次：升級當下後端會重置當天用量，不重讀會看到舊數字 */
   async function syncPlanAndQuota() {
     const plan = await refreshPlanRef.current();
+    void refreshTrialOffer(plan);
     await refreshQuotaRef.current(plan);
     return plan;
+  }
+  /**
+   * 問商店還有沒有免費試用可以用。沒訂閱的人才問，而且 10 分鐘內不重問：
+   * 這個掛在回前景上，付款表單本身就會讓 App 離開又回來。
+   */
+  async function refreshTrialOffer(plan: PlanId) {
+    if (plan !== 'free') { offerAt.current = 0; setTrialOffer(null); return; }
+    if (!IAP_AVAILABLE || !iapSupported() || Date.now() - offerAt.current < 10 * 60_000) return;
+    offerAt.current = Date.now();
+    try {
+      const items = plans.flatMap(p => (p.productId ? [{ planId: p.id, sku: p.productId.monthly }] : []));
+      setTrialOffer(await fetchTrialOffer(items));
+    } catch { offerAt.current = 0; setTrialOffer(null); }
   }
   const syncAllRef = useRef(syncPlanAndQuota);
   syncAllRef.current = syncPlanAndQuota;
@@ -924,9 +986,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, [loaded, rawStreak, lastDay]);
 
   const member = isMember(entitlement.plan, store.profile.plan);
+  const trialActive = entitlement.plan !== 'free' && !!entitlement.trial;
   const value: DataCtx = {
     ...store,
     member,
+    trialActive,
+    trialOffer: member ? null : trialOffer,
     loaded,
     loadFailed,
     retryLoad: () => setReload(n => n + 1),
@@ -1139,6 +1204,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
         [mapId]: { n: (p.mapTalk[mapId]?.n ?? 0) + 1, at: Date.now() } } }));
       return gain;
     },
+    finishMachine: (id, perfect) => {
+      const gain = ref.current.progress.machines[id] ? 0 : MACHINE_XP;
+      if (gain) value.addXp(gain); else practicedToday();
+      withProgress(p => ({ ...p, machines: { ...p.machines, [id]: {
+        n: (p.machines[id]?.n ?? 0) + 1, at: Date.now(), best: Math.max(p.machines[id]?.best ?? 0, perfect),
+      } } }));
+      return gain;
+    },
     finishPractice: topicId => {
       withProgress(p => ({ ...p, practice: { ...p.practice,
         [topicId]: { n: (p.practice[topicId]?.n ?? 0) + 1, at: Date.now() } } }));
@@ -1155,6 +1228,37 @@ export function DataProvider({ children }: { children: ReactNode }) {
           [key]: { n: (old?.n ?? 0) + 1, at: Date.now(), ok, q, best: Math.max(ok, old?.best ?? 0) } },
       }));
       return gain;
+    },
+    toggleEatSaved: (shop, area) => {
+      withProgress(p => {
+        const old = p.eats[shop.id];
+        const rec: EatRecord = old
+          ? { ...old, saved: !old.saved, at: Date.now() }
+          : { name: shop.name, area, genre: shop.genre, saved: true, visits: 0, firstVisit: 0, at: Date.now() };
+        // 取消收藏又沒去過的店整筆拿掉，清單才不會留一堆空殼
+        const { [shop.id]: _, ...rest } = p.eats;
+        return { ...p, eats: !rec.saved && !rec.visits ? rest : { ...p.eats, [shop.id]: rec } };
+      });
+    },
+    visitEat: (shop, area) => {
+      const p0 = ref.current.progress;
+      const first = !p0.eats[shop.id]?.visits;
+      const day = today();
+      const todayCount = Object.values(p0.eats).filter(e => e.firstVisit && dayString(new Date(e.firstVisit)) === day).length;
+      const gain = first && todayCount < EAT_VISIT_DAILY ? EAT_VISIT_XP : 0;
+      if (gain) value.addXp(gain); else practicedToday();
+      withProgress(p => {
+        const old = p.eats[shop.id];
+        const now = Date.now();
+        return { ...p, eats: { ...p.eats, [shop.id]: {
+          name: shop.name, area, genre: shop.genre, saved: old?.saved ?? false,
+          visits: (old?.visits ?? 0) + 1, firstVisit: old?.firstVisit || now, at: now,
+        } } };
+      });
+      return gain;
+    },
+    setEatReview: (shopId, rec, tags) => {
+      withProgress(p => (p.eats[shopId] ? { ...p, eats: { ...p.eats, [shopId]: { ...p.eats[shopId], rec, tags } } } : p));
     },
     savePlacement: (r, q, from) => {
       const row: PlacementLogRow = { at: r.at, vocab: r.vocab, cefr: r.cefr, ...(from ? { from } : {}), ...(q ? { q } : {}) };
@@ -1233,7 +1337,9 @@ function merge(d: Partial<Store>): Store {
       mapQuiz: parseMapQuiz(d.progress?.mapQuiz),
       mapTalk: parseMapTalk(d.progress?.mapTalk),
       practice: parseMapTalk(d.progress?.practice),
+      machines: parseMachines(d.progress?.machines),
       chapterReview: parseChapterReview(d.progress?.chapterReview),
+      eats: parseEats(d.progress?.eats),
     },
     words: Array.isArray(d.words) ? d.words : [],
     // 降級的人要在載入時就砍到方案額度，不然舊紀錄會比方案說明多

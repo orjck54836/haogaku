@@ -1,3 +1,4 @@
+import { trialLeft } from '../lib/trial';
 import { useEffect, useState } from 'react';
 import { View, Image } from 'react-native';
 import { Pressable } from '../ui/Tap';
@@ -118,13 +119,17 @@ export default function PlansScreen({ navigation }: StackProps<'Plans'>) {
             所有課程包括50音/生活主題/文法/文章等一率免費，並享有未來所有課堂更新。
           </T>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.lg }}>
-            <Pill icon="checkmark-circle" label={`目前：${current.name}`} color="#FFFFFF" bg="rgba(255,255,255,0.16)" />
+            <Pill icon="checkmark-circle" label={`目前：${d.trialActive ? `免費試用中・${trialLeft(d.entitlement.expiresAt)}` : current.name}`} color="#FFFFFF" bg="rgba(255,255,255,0.16)" />
             {pending ? (
               <Pill icon="time-outline"
                 label={pending === 'free' ? '已取消續訂' : `下期改${planById(pending).name}`}
                 color="#231A08" bg={t.gold} />
             ) : null}
           </View>
+          {d.trialOffer ? (
+            <Button label={`免費試用${planById(d.trialOffer.planId).name} ${d.trialOffer.days} 天`} variant="secondary" style={{ marginTop: space.lg }}
+              tapId="方案頁・試用" onPress={() => navigation.navigate('Purchase', { planId: d.trialOffer!.planId })} />
+          ) : null}
         </WineCard>
       </View>
 

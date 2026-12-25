@@ -6,7 +6,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import {
   Screen, Sheet, T, Card, RoundButton, Pill, ProgressDots, ProgressBar,
-  SectionTitle, StationSign, Rule, Button,
+  SectionTitle, StationSign, Rule,
 } from '../ui';
 import { TopBar, WineCard, BrandFooter } from '../ui/brand';
 import { TopicThumb } from '../ui/seal';
@@ -34,13 +34,11 @@ import { isReadingLesson } from '../content/readings';
 import { jlptQuestions, jlptPoints, isNewJlpt } from '../content/jlpt';
 import { today } from '../lib/date';
 import ChallengeCards from '../ui/ChallengeCards';
-import Glow from '../ui/Glow';
+import HomeJapan from '../ui/HomeJapan';
 
 /** 「新手三步」被按掉了。存手機不存 profile：理由同 follow.ts，這是提示狀態不是學習成果 */
 const STARTER_HIDDEN_KEY = 'starter-hidden-v1';
 /** 「去測程度」提示按「稍後」的時間。存時間不存旗標：沒測的人隔幾天要再看到一次 */
-const PLACEMENT_SNOOZE_KEY = 'placement-snooze-v1';
-const PLACEMENT_SNOOZE_MS = 3 * 86_400_000;
 
 function greeting() {
   const h = new Date().getHours();
@@ -149,23 +147,6 @@ export default function HomeScreen() {
   ];
   const starterLeft = starter.filter(x => !x.done).length;
   const showStarter = !starterHidden && starterLeft > 0;
-  /**
-   * 沒測過程度的人在首頁看到的提示。排行榜上每個人名字旁邊都掛著實力，
-   * 沒測的人掛「未測」——這張卡把那件事講出來，給一個理由去測。
-   * 「稍後」只藏 3 天：藏一輩子的話，按掉的人就永遠不知道自己在榜上是「未測」。
-   * 起始值是藏著，讀完 AsyncStorage 才決定，免得一開首頁先閃一下再消失。
-   */
-  const [placementSnoozed, setPlacementSnoozed] = useState(true);
-  useEffect(() => {
-    AsyncStorage.getItem(PLACEMENT_SNOOZE_KEY)
-      .then(v => setPlacementSnoozed(!!v && Date.now() - Number(v) < PLACEMENT_SNOOZE_MS))
-      .catch(() => setPlacementSnoozed(false));
-  }, []);
-  const snoozePlacement = () => {
-    setPlacementSnoozed(true);
-    AsyncStorage.setItem(PLACEMENT_SNOOZE_KEY, String(Date.now())).catch(() => {});
-  };
-  const showPlacementHint = !d.progress.placement && !placementSnoozed;
 
   const hideStarter = () => {
     setStarterHidden(true);
@@ -180,9 +161,11 @@ export default function HomeScreen() {
       <View style={{ paddingHorizontal: space.xl, paddingBottom: space.section }}>
         {/* 左邊不放漢堡：它去的「單字複習」下面的白面板已經有一格，重複的入口只是噪音 */}
         <TopBar right={<PlanButton />} />
-        {/* 段位條在頂列正下方：XP 每堂課都在漲，要讓人每次開 App 都看得到自己在哪一段 */}
+        {/* 段位條在頂列正下方：XP 每堂課都在漲，要讓人每次開 App 都看得到自己在哪一段。
+            程度測驗併在它右半，首頁不再另掛測驗卡（理由見 ui/RankCard.tsx） */}
         <View style={{ marginTop: space.xs }}>
-          <RankStrip xp={progress.xp} />
+          <RankStrip xp={progress.xp} cefr={d.progress.placement?.cefr}
+            onPlacement={() => nav.navigate('Placement', { from: 'home' })} />
         </View>
         {/* ゆい的訊息排在「下一站」上面：一則別人傳來的未讀訊息，比 App 推薦的下一課更讓人想點 */}
         {yui.msg ? (
@@ -251,13 +234,13 @@ export default function HomeScreen() {
               等第一堂課完成才出現——還沒有 XP 的時候叫人保存紀錄，他沒有東西可以保存 */}
           {a.isGuest && lessonsDone > 0 ? <BindCard placement="home" style={{ marginTop: space.md }} /> : null}
         </View> : null}
-        {showPlacementHint ? <PlacementHint style={{ marginBottom: space.md }}
-          onStart={() => nav.navigate('Placement', { from: 'home-hint' })} onLater={snoozePlacement} /> : null}
         {/* 功能一覽緊接在面板頂端：第一屏就要看得到 App 的全部家當。
             做成今天這一頁掛曆，節令就不用另佔一個區塊（理由見 ui/HomeCalendar.tsx） */}
         <HomeCalendar features={features} onOpenSeason={() => nav.navigate('Season')} />
-        {/* 程度測驗和排名賽：原本藏在二層沒人找得到，理由見 ChallengeCards */}
-        <ChallengeCards style={{ marginTop: space.md }} hidePlacement={showPlacementHint} />
+        {/* 「在日本」總入口不是功能一覽的一格：理由見 ui/HomeJapan.tsx */}
+        <HomeJapan style={{ marginTop: space.md }} />
+        {/* 排名賽戰帖：只在有人下戰帖時出現，理由見 ChallengeCards */}
+        <ChallengeCards style={{ marginTop: space.md }} />
 
         <SectionTitle title="為你推薦" ja="おすすめ" action="所有主題" onAction={() => goTab('Course')} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -space.xl }}
@@ -334,34 +317,6 @@ export default function HomeScreen() {
     </Screen>
     <JlptFab onPress={() => nav.navigate('Jlpt')} />
     </View>
-  );
-}
-
-/** 沒測過程度的人在首頁看到的提示卡。淺金底：首頁的飽和色已經給了「下一站」 */
-function PlacementHint({ onStart, onLater, style }: { onStart: () => void; onLater: () => void; style?: object }) {
-  const t = useTheme();
-  // 未測的人才看得到這張，所以一律發光：淡金底在白面板上本來就容易被當成一般說明滑過去
-  return (
-    <Glow on radius={radius.lg} style={style}>
-    <View style={{ backgroundColor: t.goldSoft, borderRadius: radius.lg, padding: space.lg }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-        <View style={{ width: 44, height: 44, borderRadius: radius.pill, backgroundColor: t.gold,
-          alignItems: 'center', justifyContent: 'center' }}>
-          <Ionicons name="speedometer" size={22} color="#231A08" />
-        </View>
-        <View style={{ flex: 1 }}>
-          <T variant="heading" color={t.ink}>你的實力還是「未測」</T>
-          <T variant="caption" color={t.sub} style={{ marginTop: 2 }}>
-            {'排行榜上每個人都標著程度。20 題、約 3 分鐘，測出詞彙量和 A1〜C2'}
-          </T>
-        </View>
-      </View>
-      <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.md }}>
-        <Button label="開始測驗" size="md" variant="dark" tapId="首頁｜測驗提示 開始" onPress={onStart} style={{ flex: 1 }} />
-        <Button label="稍後" size="md" variant="ghost" tapId="首頁｜測驗提示 稍後" onPress={onLater} />
-      </View>
-    </View>
-    </Glow>
   );
 }
 

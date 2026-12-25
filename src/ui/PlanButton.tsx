@@ -29,15 +29,16 @@ export function PlanButton({ size = 44 }: { size?: number }) {
   const d = useData();
   const nav = useNavigation<NativeStackNavigationProp<RootStack>>();
   const plan = planById(d.profile.plan);
-  const paid = plan.id !== 'free';
+  const paid = d.member;
+  const name = d.trialActive ? '試用中' : plan.name;
   const fg = paid ? '#231A08' : '#FFFFFF';
   // 次數要等第一次呼叫 AI 回來才知道，還沒有就只顯示方案名
   const left = d.progress.aiRemaining;
   return (
     <Pressable tapId="方案按鈕" accessibilityRole="button"
       accessibilityLabel={left !== null
-        ? `方案，目前是${plan.name}，今天還有 ${left} 次 AI`
-        : `方案，目前是${plan.name}`}
+        ? `方案，目前是${name}，今天還有 ${left} 次 AI`
+        : `方案，目前是${name}`}
       onPress={() => nav.navigate('Plans')} hitSlop={10}
       style={({ pressed }) => ({
         flexDirection: 'row', alignItems: 'center', gap: 7,
@@ -48,7 +49,7 @@ export function PlanButton({ size = 44 }: { size?: number }) {
         transform: [{ scale: pressed ? 0.96 : 1 }],
       })}>
       {/* 方案名寫出來：使用者要知道的是「我現在是哪一個」 */}
-      <Text style={{ fontSize: 13, fontWeight: '700', letterSpacing: -0.2, color: fg }}>{plan.name}</Text>
+      <Text style={{ fontSize: 13, fontWeight: '700', letterSpacing: -0.2, color: fg }}>{name}</Text>
       {left !== null ? (
         <>
           {/* 分隔點用固定寬度的 View，全形間隔號在不同字級下左右留白不對稱 */}

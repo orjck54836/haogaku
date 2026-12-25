@@ -1,3 +1,4 @@
+import TrialOrPlans from '../ui/TrialOrPlans';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { View, TextInput, KeyboardAvoidingView, Platform, ScrollView, Keyboard, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -55,7 +56,7 @@ export default function WordMapTalkScreen({ route, navigation }: StackProps<'Wor
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: t.bg, padding: space.xl }} edges={['bottom']}>
         <T variant="heading">這張圖鑑的情境對話是會員限定</T>
-        <Button label="看方案" style={{ marginTop: space.lg }} tapId="情境對話・看方案" onPress={() => navigation.navigate('Plans')} />
+        <TrialOrPlans from="talk" style={{ marginTop: space.lg }} tapId="情境對話・看方案" onPlans={() => navigation.navigate('Plans')} />
       </SafeAreaView>
     );
   }

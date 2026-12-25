@@ -3,6 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Screen, T, Card, Rule, Button, IconBox } from '../ui';
 import { PageHeader } from '../ui/brand';
 import { useTheme, space, radius } from '../theme';
+import { PHOTO_MAP_ON, PHOTO_SHOWN } from '../content/photoMap';
 import { plans, guestLimits, sentencesOf, CHARS_PER_SENTENCE } from '../content/plans';
 import { StackProps } from '../navigation';
 
@@ -80,6 +81,12 @@ export default function QuotaScreen({ navigation }: StackProps<'Quota'>) {
           <B>{'會話一開始她先說的那一句不算。'}</B>
           {`你還沒開口就扣次數不合理，所以每天前 ${FREE_OPENINGS_SHOWN} 場的開場都不算。`}
         </Line>
+        {PHOTO_MAP_ON ? (
+          <Line>
+            <B>{'拍照變圖鑑算的是張數，不是次數。'}</B>
+            {`登入後免費做 ${PHOTO_SHOWN.free} 張，會員每月 ${PHOTO_SHOWN.memberMonthly} 張，和每天的 AI 次數互不影響。照片看不清楚、沒做成的不算。`}
+          </Line>
+        ) : null}
         <Line>
           <B>{'課程、讀物、五十音、單字複習、排行榜、等級、學習紀錄，通通不算。'}</B>
           {'這些功能本身沒有用到 AI，永遠免費，也沒有任何次數限制。只有你按了「問ゆい」那一下才算。'}

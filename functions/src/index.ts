@@ -9,11 +9,14 @@ import Anthropic from '@anthropic-ai/sdk';
 import { TextToSpeechClient } from '@google-cloud/text-to-speech';
 import { createHash } from 'crypto';
 import { generateLesson, GenKind } from './lessonGen';
-import { askJSON, chatSchema, chatReplySchema, chatCoachSchema, reportSchema, exampleSchema, quizSchema, explainChoiceSchema, explainLineSchema, explainAskSchema, explainWordSchema } from './claude';
+import { askJSON, chatSchema, chatReplySchema, chatCoachSchema, reportSchema, exampleSchema, quizSchema, explainChoiceSchema, explainLineSchema, explainAskSchema, explainWordSchema, photoSchema } from './claude';
+import { parsePhoto, photoSystem, photoContent, cleanPhoto, spendPhoto, refundPhoto, PHOTO_LIMIT, type PhotoTier, type PhotoUsage } from './photoMap';
 import { parseExplain, explainKey, explainSystem, explainUser, cleanExplain } from './explain';
 import { SCENARIOS, SCENARIO_BY_TITLE, ScenarioDef } from './scenarios';
 // 排名賽（見 arena.ts）。放在獨立檔案：裡面是純函式為主，拆開才能在本機直接試
 export { battleStart, battleSubmit, battleSweep } from './arena';
+// 日本美食（HOT PEPPER 代理，見 hotpepper.ts）
+export { hpSearch, eatReview } from './hotpepper';
 import { isCorrect } from './arena';
 import { vocabById, exampleOf } from './vocabBank';
 import { seasonOf } from './arenaRules';
@@ -321,7 +324,7 @@ const taipeiMonth = () => taipeiDate().slice(0, 7);
  *
  * 寫入是射後不理：成本統計再重要也不該讓使用者的請求失敗。
  */
-type CostKind = 'chat' | 'report' | 'lesson' | 'example' | 'quiz' | 'explain';
+type CostKind = 'chat' | 'report' | 'lesson' | 'example' | 'quiz' | 'explain' | 'photo';
 
 function costRef(uid: string) {
   return db.doc(`costs/${uid}_${taipeiDate()}`);
@@ -615,7 +618,7 @@ async function carryUsage(from: string, to: string) {
   }
 }
 
-async function askClaude(uid: string, kind: CostKind, system: string, messages: Msg[], maxTokens: number, schema: Record<string, unknown>, refund = true): Promise<any> {
+async function askClaude(uid: string, kind: CostKind, system: string, messages: { role: Msg['role']; content: string | unknown[] }[], maxTokens: number, schema: Record<string, unknown>, refund = true): Promise<any> {
   const client = new Anthropic({ apiKey: ANTHROPIC_API_KEY.value() });
   try {
     return await askJSON(client, { model: MODEL, system, messages, maxTokens, effort: 'low', schema,
@@ -1234,6 +1237,57 @@ export const aiExplain = onCall(opts, async req => {
   return { ...result, remaining, cached: false };
 });
 
+// ---------- 拍照變圖鑑 ----------
+
+/**
+ * 一張照片 → 一張圖鑑（prompt 和張數規則在 photoMap.ts）。
+ *
+ * **照片不落地**：只在這次呼叫的記憶體裡，送去辨識完就丟，不進 Storage、不進 Firestore，也不寫進 log。
+ * 圖鑑和照片存在使用者自己的手機上。張數記在 photoUsage/{uid}，client 讀寫全關（rules 沒列就是擋）。
+ */
+export const aiPhotoMap = onCall({ ...opts, memory: '512MiB' as const }, async req => {
+  const { uid, guest } = requireUser(req);
+  const level = parseLevel(req.data?.level);
+  const x = parsePhoto(req.data);
+  if ('error' in x) throw new HttpsError('invalid-argument', x.error);
+
+  const a = await allowanceOf(uid, guest);
+  const tier: PhotoTier = guest ? 'guest' : a === PLAN_ALLOWANCE.free ? 'free' : 'member';
+  const day = taipeiDate();
+  const ref = db.doc(`photoUsage/${uid}`);
+  const left = await db.runTransaction(async tx => {
+    const r = spendPhoto(((await tx.get(ref)).data() ?? {}) as PhotoUsage, tier, day);
+    if ('why' in r) {
+      // 試太多次不是張數用完：用 resource-exhausted 的話手機會跳「免費張數做完了」的升級引導
+      if (r.why === 'tries') throw new HttpsError('invalid-argument', '今天試太多次了，明天再來吧');
+      throw new HttpsError('resource-exhausted', tier === 'member' ? `這個月的 ${PHOTO_LIMIT.memberMonthly} 張做完了，下個月 1 號會補滿` : '免費的張數做完了');
+    }
+    tx.set(ref, r.next);
+    return r.left;
+  });
+  const refund = () => db.runTransaction(async tx => {
+    tx.set(ref, refundPhoto(((await tx.get(ref)).data() ?? {}) as PhotoUsage, tier, day));
+  }).catch(e => console.warn('refundPhoto failed', e));
+
+  let result: ReturnType<typeof cleanPhoto>;
+  try {
+    // refund=false：那個旗標退的是每天的 AI 次數，這裡扣的是張數
+    result = cleanPhoto(await askClaude(uid, 'photo', photoSystem(LEVEL_GUIDE[level]), [{ role: 'user', content: photoContent(x) }], 3500, photoSchema, false));
+  } catch (e) {
+    await refund();
+    throw e;
+  }
+  if (!result) {
+    await refund();
+    throw new HttpsError('internal', '這張沒做成，張數已經還給你，再試一次');
+  }
+  if (!result.ok) {
+    await refund();
+    return { ...result, left: left + 1 };
+  }
+  return { ...result, left };
+});
+
 // ---------- 使用者行為分析 ----------
 
 /**
@@ -1345,7 +1399,8 @@ function lessonKey(lesson: string, p: any) {
  * 排名賽發起和完成在 battles 裡也查得到，這裡另外記是為了和程度測驗放在同一份逐日數字裡看
  */
 const FEATURE_EVENTS = new Set(['placement_start', 'placement_finish', 'placement_apply',
-  'battle_start', 'battle_accept', 'battle_submit']);
+  'battle_start', 'battle_accept', 'battle_submit',
+  'trial_offer_shown', 'trial_offer_tap', 'trial_start', 'trial_ending_shown', 'trial_manage', 'trial_ended_shown']);
 async function countFeatures(uid: string | undefined, raw: unknown) {
   if (uid && INTERNAL_UIDS.has(uid)) return;
   if (!Array.isArray(raw)) return;
@@ -1359,6 +1414,7 @@ async function countFeatures(uid: string | undefined, raw: unknown) {
     // 從哪個入口進來的：日檢專區、我的、新手設定、首頁卡…入口值不值得留看這個
     if (e.name === 'placement_start' || e.name === 'placement_finish') add(e.name === 'placement_start' ? 'from' : 'fromDone', clean(p.from));
     if (e.name === 'placement_finish' && /^(A1|A2|B1|B2|C1|C2)$/.test(String(p.cefr))) add('cefr', String(p.cefr));
+    if (e.name === 'trial_offer_shown' || e.name === 'trial_offer_tap') add(e.name === 'trial_offer_tap' ? 'trialTap' : 'trialOffer', clean(p.from));
     if (e.name === 'battle_submit' && ['win', 'loss', 'draw'].includes(p.outcome)) add('outcome', p.outcome);
   }
   if (!Object.keys(body).length) return;
@@ -1549,6 +1605,7 @@ export const purgeAccount = onCall(
     await attempt('users', () => db.recursiveDelete(db.doc(`users/${uid}`)));
     await attempt('leaderboard', () => db.doc(`leaderboard/${uid}`).delete());
     await attempt('usage', () => db.doc(`usage/${uid}`).delete());
+    await attempt('photoUsage', () => db.doc(`photoUsage/${uid}`).delete());
     await attempt('ttsUsage', () => db.doc(`ttsUsage/${uid}`).delete());
     await attempt('entitlements', () => db.doc(`entitlements/${uid}`).delete());
     await attempt('reminderStatus', () => db.doc(`reminderStatus/${uid}`).delete());
@@ -1777,6 +1834,8 @@ async function syncEntitlement(uid: string, transactionId: string, intent: strin
       plan: PlanId; expiresAt: number; productId: string; originalTransactionId: string;
       /** 下一期會變成哪個方案。降級是排程的，這個值和 plan 不同時代表「還沒換過去」 */
       nextPlan: PlanId; autoRenew: boolean;
+      /** 還在 App Store 免費試用裡（推薦優惠，還沒扣過款） */
+      trial: boolean;
     } | null = null;
     for (const group of res.data ?? []) {
       for (const item of group.lastTransactions ?? []) {
@@ -1802,9 +1861,11 @@ async function syncEntitlement(uid: string, transactionId: string, intent: strin
         const grace = Number(item.status) === 4 ? Number(renewal?.gracePeriodExpiresDate ?? 0) : 0;
         const expiresAt = Math.max(Number(info.expiresDate ?? 0), grace);
         const nextPlan = (autoRenew && PRODUCT_PLAN[String(renewal?.autoRenewProductId ?? '')]) || (autoRenew ? plan : 'free');
+        // offerType 1＝推薦優惠；offerDiscountType 分得出是免費試用還是首期折扣
+        const trial = Number(info.offerType) === 1 && info.offerDiscountType === 'FREE_TRIAL';
         // 同時有兩個有效訂閱（升級的那一刻可能發生）時取到期日最晚的
         if (!best || expiresAt > best.expiresAt) {
-          best = { plan, expiresAt, productId: String(info.productId), originalTransactionId, nextPlan, autoRenew };
+          best = { plan, expiresAt, productId: String(info.productId), originalTransactionId, nextPlan, autoRenew, trial };
         }
       }
     }
@@ -1836,7 +1897,7 @@ async function syncEntitlement(uid: string, transactionId: string, intent: strin
       }
       // 查得到交易但沒有有效訂閱：過期或已退款。把資格收回來，不要留著舊的
       await entRef.set({
-        plan: 'free', expiresAt: 0, nextPlan: 'free', autoRenew: false, store: 'apple', environment: env,
+        plan: 'free', expiresAt: 0, nextPlan: 'free', autoRenew: false, trial: false, store: 'apple', environment: env,
         updatedAt: FieldValue.serverTimestamp(),
       }, { merge: true });
       entCache.delete(uid);
@@ -1911,7 +1972,7 @@ async function syncEntitlement(uid: string, transactionId: string, intent: strin
         // 舊帳號立刻降回免費：一份訂閱只能有一份額度
         if (owner) {
           tx.set(db.doc(`entitlements/${owner}`), {
-            plan: 'free', expiresAt: 0, nextPlan: 'free', autoRenew: false,
+            plan: 'free', expiresAt: 0, nextPlan: 'free', autoRenew: false, trial: false,
             transferredTo: uid, updatedAt: FieldValue.serverTimestamp(),
           }, { merge: true });
         }
@@ -1937,6 +1998,8 @@ async function syncEntitlement(uid: string, transactionId: string, intent: strin
       // 下一期的方案另外存：畫面要說得出「標準版會在 X 日生效」，額度一律還是看 plan
       nextPlan: best.nextPlan,
       autoRenew: best.autoRenew,
+      // 手機靠這格分辨試用中：要提醒哪天開始扣款，也不能把試用的人算成付費
+      trial: best.trial,
       productId: best.productId,
       originalTransactionId: best.originalTransactionId,
       store: 'apple',
@@ -1957,7 +2020,7 @@ async function syncEntitlement(uid: string, transactionId: string, intent: strin
     // 記事件。沒有任何變動（單純的對帳）就不寫
     const detail = {
       ...base, plan: best.plan, prevPlan: rawPrev, expiresAt: best.expiresAt,
-      nextPlan: best.nextPlan, autoRenew: best.autoRenew,
+      nextPlan: best.nextPlan, autoRenew: best.autoRenew, trial: best.trial,
       productId: best.productId, originalTransactionId: best.originalTransactionId,
     };
     if (fromUid) {
@@ -1979,7 +2042,7 @@ async function syncEntitlement(uid: string, transactionId: string, intent: strin
 
     console.log(`verifyPurchase ${uid}: ${best.plan} 到 ${new Date(best.expiresAt).toISOString()}`
       + `${best.nextPlan === best.plan ? '' : `，下一期改成 ${best.nextPlan}`} (${env})`);
-    return { plan: best.plan, expiresAt: best.expiresAt, nextPlan: best.nextPlan, active: true };
+    return { plan: best.plan, expiresAt: best.expiresAt, nextPlan: best.nextPlan, trial: best.trial, active: true };
   }
 }
 
@@ -2553,7 +2616,7 @@ export const adminStats = onCall(
 
     // ---- 付費 ----
     const plans: Record<string, number> = {};
-    let paidProd = 0, paidSandbox = 0, willChurn = 0;
+    let paidProd = 0, paidSandbox = 0, willChurn = 0, trialing = 0;
     const entSnap = await db.collection('entitlements').get();
     for (const d of entSnap.docs) {
       if (INTERNAL_UIDS.has(d.id)) continue;
@@ -2561,6 +2624,8 @@ export const adminStats = onCall(
       const live = (e.plan === 'plus' || e.plan === 'pro') && Number(e.expiresAt) > now;
       if (!live) continue;
       if (e.environment === 'Sandbox') { paidSandbox++; continue; }
+      // 試用中還沒收到錢，另外數
+      if (e.trial === true) { trialing++; continue; }
       paidProd++;
       inc(plans, e.plan);
       if (e.autoRenew === false) willChurn++;
@@ -2636,7 +2701,7 @@ export const adminStats = onCall(
         // 一人約 250 bytes，一萬人 2.5MB，callable 的回應上限是 10MB——到那個量級再改分頁
         users: top.map(withRem),
       },
-      paid: { prod: paidProd, sandbox: paidSandbox, plans, willChurn, revenue },
+      paid: { prod: paidProd, sandbox: paidSandbox, plans, willChurn, trialing, revenue },
       ai: { usersToday: aiToday, callsToday: aiCallsToday, reportsToday },
       reminders: {
         reported: remReported, perm, scheduledToday: remScheduledToday, skippedToday: remSkippedToday,

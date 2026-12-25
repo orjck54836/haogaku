@@ -20,7 +20,7 @@ import { track } from '../lib/analytics';
  * 綁定成功後 `isGuest` 會變 false，這張卡自己消失，呼叫端不必處理。
  */
 type Props = {
-  placement: 'done' | 'home' | 'quota';
+  placement: 'done' | 'home' | 'quota' | 'trial';
   style?: object;
 };
 
@@ -54,9 +54,11 @@ export default function BindCard({ placement, style }: Props) {
   return (
     <View style={[{ backgroundColor: t.surface2, borderRadius: radius.lg, padding: space.lg, gap: space.md }, style]}>
       <View>
-        <T variant="heading">{xp > 0 ? `綁定帳號，保存你的 ${xp} XP` : '綁定帳號，保存學習紀錄'}</T>
+        <T variant="heading">{placement === 'trial' ? '先綁定帳號，再開始試用' : xp > 0 ? `綁定帳號，保存你的 ${xp} XP` : '綁定帳號，保存學習紀錄'}</T>
         <T variant="small" color={t.sub} style={{ marginTop: 4 }}>
-          {'試用的紀錄只存在這台手機，重裝或換手機就找不回來。綁定後 AI 次數也會增加。'}
+          {placement === 'trial'
+            ? '訂閱和試用是跟著帳號走的。綁定免費，目前的學習紀錄也會一起保存。'
+            : '試用的紀錄只存在這台手機，重裝或換手機就找不回來。綁定後 AI 次數也會增加。'}
         </T>
       </View>
       {/* 兩顆並排：直排會把完成頁的「下一堂」擠出畫面 */}

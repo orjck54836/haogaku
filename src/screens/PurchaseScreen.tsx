@@ -71,6 +71,12 @@ function whenText(ms: number): string {
     : d.toLocaleDateString('zh-TW');
 }
 
+/** 扣款日要講得出是哪一天，不能像 whenText 那樣只給時刻 */
+function dayText(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+
 export default function PurchaseScreen({ route, navigation }: StackProps<'Purchase'>) {
   const t = useTheme();
   const d = useData();
@@ -129,7 +135,8 @@ export default function PurchaseScreen({ route, navigation }: StackProps<'Purcha
   const yearly = YEARLY_AVAILABLE && cycle === 'yearly';
   const total = yearly ? plan.yearly : plan.monthly;
   const periodLabel = yearly ? '年' : '月';
-  const trial = plan.trialDays ?? 0;
+  // 只有商店說「這個 Apple ID 還能試用這個方案」才寫免費，不然他會被當場扣款
+  const trial = !yearly && d.trialOffer?.planId === plan.id ? d.trialOffer.days : 0;
   const sku = plan.productId?.[yearly ? 'yearly' : 'monthly'];
   /** 畫面上的價格一律用這個：商店問得到就用商店的，問不到才退回我們寫死的 */
   const priceText = storePrice || `NT$${total}`;
@@ -184,7 +191,7 @@ export default function PurchaseScreen({ route, navigation }: StackProps<'Purcha
    * 之前只做 setProfile，一旦那一步沒跑到（例如走了錯誤分支），
    * 首頁右上角就會一直停在免費版，重開 App 才會好。
    */
-  function done(nextPlan: PlanId) {
+  function done(nextPlan: PlanId, inTrial = false, until = 0) {
     d.setProfile({ plan: nextPlan });
     track('purchase_done', { plan: nextPlan, cycle });
     /**
@@ -198,6 +205,13 @@ export default function PurchaseScreen({ route, navigation }: StackProps<'Purcha
      * resetQuotaOnUpgrade 歸零後的次數，晚個一兩秒到沒有差。）
      */
     void d.refreshPlan().then(() => d.refreshQuota()).catch(() => {});
+    if (inTrial) {
+      track('trial_start', { from: plan.id });
+      Alert.alert('免費試用開始了',
+        `${planById(nextPlan).name}已經開通。${until ? `${dayText(until)} ` : '試用結束時'}會開始扣款，每${periodLabel} ${priceText}。不想續訂的話，請在那之前至少 24 小時取消。`,
+        [{ text: '開始用', onPress: () => navigation.goBack() }]);
+      return;
+    }
     Alert.alert('訂閱完成', `${planById(nextPlan).name}已經開通，AI 和語音額度立刻生效。`,
       [{ text: '開始用', onPress: () => navigation.goBack() }]);
   }
@@ -275,7 +289,7 @@ export default function PurchaseScreen({ route, navigation }: StackProps<'Purcha
         ilog(`後端回 plan=${res.plan} next=${res.nextPlan}，都不是 ${plan.id}`);
         throw new VerifyFailed(new Error('plan-mismatch'));
       }
-      done(res.plan);
+      done(res.plan, !!res.trial, res.expiresAt);
     } catch (e: any) {
       // 在 Apple 的付款表單上按取消不是錯誤，不要跳視窗罵他
       const code = String(e?.code ?? e?.message ?? '');
@@ -544,7 +558,7 @@ export default function PurchaseScreen({ route, navigation }: StackProps<'Purcha
             backgroundColor: t.goldSoft, borderRadius: radius.lg, padding: space.md }}>
             <Ionicons name="gift-outline" size={18} color={t.warning} />
             <T variant="small" color={t.warning} style={{ flex: 1, lineHeight: 20 }}>
-              {`前 ${trial} 天免費。試用期間可隨時取消。`}
+              {`前 ${trial} 天免費，之後每${periodLabel} ${priceText} 自動扣款。試用結束前至少 24 小時取消就不會扣款。`}
             </T>
           </View>
         ) : null}
@@ -638,7 +652,7 @@ export default function PurchaseScreen({ route, navigation }: StackProps<'Purcha
         </T>
         {trial ? (
           <T variant="caption" color={t.faint} style={{ marginTop: 6, lineHeight: 18 }}>
-            {'如果在免費試用結束前取消，不會產生任何費用；試用期未使用完的部分在購買訂閱後即失效。'}
+            {'免費試用每組 Apple ID 限一次。在試用結束前至少 24 小時取消，不會產生任何費用。'}
           </T>
         ) : null}
       </ScrollView>

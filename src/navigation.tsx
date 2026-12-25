@@ -18,6 +18,7 @@ import YuiBanner from './ui/YuiBanner';
 import YuiFab from './ui/YuiFab';
 import QuotaUpsell from './ui/QuotaUpsell';
 import UpdatePrompt from './ui/UpdatePrompt';
+import TrialSheet from './ui/TrialSheet';
 import { openYui } from './ui/YuiMessage';
 
 import LoginScreen from './screens/LoginScreen';
@@ -35,11 +36,19 @@ import ReviewScreen from './screens/ReviewScreen';
 import KanaChartScreen from './screens/KanaChartScreen';
 import SlangScreen from './screens/SlangScreen';
 import SeasonScreen from './screens/SeasonScreen';
+import EatsScreen from './screens/EatsScreen';
+import EatShopScreen from './screens/EatShopScreen';
+import EatsMineScreen from './screens/EatsMineScreen';
+import JapanHubScreen from './screens/JapanHubScreen';
 import WordMapScreen from './screens/WordMapScreen';
 import MembersScreen from './screens/MembersScreen';
 import WordMapQuizScreen from './screens/WordMapQuizScreen';
 import ChapterReviewScreen from './screens/ChapterReviewScreen';
 import WordMapTalkScreen from './screens/WordMapTalkScreen';
+import TicketMachineScreen from './screens/TicketMachineScreen';
+import ToiletScreen from './screens/ToiletScreen';
+import PhotoMapsScreen from './screens/PhotoMapsScreen';
+import PhotoMapScreen from './screens/PhotoMapScreen';
 import ReadingsScreen from './screens/ReadingsScreen';
 import ReadingScreen from './screens/ReadingScreen';
 import LeaderboardScreen from './screens/LeaderboardScreen';
@@ -61,6 +70,8 @@ import type { Practice } from './lib/practice';
 import { setEarlyApply } from './lib/otaUpdate';
 import { useDailyOmikuji } from './lib/dailyOmikuji';
 
+import type { HpShop } from './lib/hotpepper';
+
 export type RootStack = {
   Tabs: undefined;
   Topic: { topicId: string };
@@ -81,6 +92,13 @@ export type RootStack = {
   Slang: undefined;
   /** 今日の日本（節氣、祝日、行事）。入口在首頁今日精選，見 content/season.ts */
   Season: undefined;
+  /** 日本美食（HOT PEPPER）。genre：從拉麵課點進來就先選拉麵；from 給漏斗 */
+  Eats: { genre?: string; from?: string } | undefined;
+  /** 一家店。從搜尋帶整筆 shop；從「我的美食地圖」只有 id，進來再拿最新的 */
+  EatShop: { shop?: HpShop; id?: string; area: string; from?: string };
+  EatsMine: undefined;
+  /** 「在日本」總入口：日本才有的服務都從這裡進。from 給漏斗 */
+  Japan: { from?: string } | undefined;
   /** AI 教練（原本是底部分頁）。入口在首頁功能一覽的「話」 */
   AIHub: undefined;
   /** 單字圖鑑（會員專區）。入口在單字本分頁和圖鑑頁底部，見 content/wordMaps.ts */
@@ -89,6 +107,14 @@ export type RootStack = {
   /** 圖鑑的中翻日測驗，入口在圖鑑頁 */
   WordMapQuiz: { mapId: string };
   WordMapTalk: { mapId: string };
+  /** 「看懂日本」：拉麵店券売機，入口在會員精選 */
+  TicketMachine: undefined;
+  /** 「看懂日本」：免治馬桶 */
+  Toilet: undefined;
+  /** 拍照變圖鑑：做新的＋我做過的（content/photoMap.ts） */
+  PhotoMaps: undefined;
+  /** 一張拍照圖鑑。id 是 'sample' 就是範例；fresh：剛做好的，詞一個一個跳出來 */
+  PhotoMap: { id: string; fresh?: boolean };
   Reading: { readingId: string };
   /** tab：從首頁「戰」標記點進來時直接開排名賽 */
   Leaderboard: { tab?: 'xp' | 'arena' } | undefined;
@@ -275,10 +301,19 @@ export default function AppNavigator() {
         <Stack.Screen name="KanaChart" component={KanaChartScreen} options={{ title: '五十音表' }} />
         <Stack.Screen name="Slang" component={SlangScreen} options={{ title: '日本流行語' }} />
         <Stack.Screen name="Season" component={SeasonScreen} options={{ title: '今日の日本' }} />
+        <Stack.Screen name="Eats" component={EatsScreen} options={{ title: '日本美食' }} />
+        <Stack.Screen name="EatShop" component={EatShopScreen} options={{ title: '店家' }} />
+        <Stack.Screen name="EatsMine" component={EatsMineScreen} options={{ title: '我的美食地圖' }} />
+        <Stack.Screen name="Japan" component={JapanHubScreen} options={{ title: '在日本' }} />
         <Stack.Screen name="WordMap" component={WordMapScreen} options={{ title: '單字圖鑑' }} />
         <Stack.Screen name="WordMapQuiz" component={WordMapQuizScreen} options={{ title: '圖鑑測驗' }} />
+        <Stack.Screen name="PhotoMaps" component={PhotoMapsScreen} options={{ title: '拍照變圖鑑' }} />
+        <Stack.Screen name="PhotoMap" component={PhotoMapScreen} options={{ title: '' }} />
         <Stack.Screen name="ChapterReview" component={ChapterReviewScreen} options={{ headerShown: false, gestureEnabled: false }} />
         <Stack.Screen name="WordMapTalk" component={WordMapTalkScreen} options={{ title: '情境對話' }} />
+        {/* 整頁是一台機器，自己畫離開鈕；關手勢是怕按左邊那排按鈕時滑出去 */}
+        <Stack.Screen name="TicketMachine" component={TicketMachineScreen} options={{ headerShown: false, gestureEnabled: false }} />
+        <Stack.Screen name="Toilet" component={ToiletScreen} options={{ headerShown: false, gestureEnabled: false }} />
         {/* AI 教練頁自己有深色殼和返回鈕，不用系統 header */}
         <Stack.Screen name="AIHub" component={AIHubScreen} options={{ headerShown: false }} />
         {/* 讀物的標題橫幅要頂到畫面最上緣，所以不用系統 header，返回靠手勢和底部按鈕 */}
@@ -306,9 +341,11 @@ export default function AppNavigator() {
     <YuiFab route={screen} onOpen={m => openYui((n, p) => navRef.current?.navigate(n as any, p as any), m, 'fab')}
       navigate={(n, p) => navRef.current?.navigate(n as any, p as any)} />
     {/* 額度用完的升級引導（lib/upsell.ts）：蓋在會話、小考上面，所以也掛在最外層 */}
-    <QuotaUpsell navigate={n => navRef.current?.navigate(n as any)} />
+    <QuotaUpsell navigate={(n, p) => navRef.current?.navigate(n as any, p as any)} />
     {/* 商店有新版時提醒去更新（lib/appUpdate.ts）：舊 binary 收不到新 runtime 的 OTA，只能叫他自己更新 */}
     <UpdatePrompt route={screen} />
+    {/* 免費試用的邀請、扣款前提醒、結束（lib/trial.ts） */}
+    <TrialSheet route={screen} navigate={(n, p) => navRef.current?.navigate(n as any, p as any)} />
     </View>
   );
 }

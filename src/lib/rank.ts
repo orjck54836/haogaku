@@ -165,6 +165,17 @@ export const MAP_QUIZ_XP = 3;
  */
 export const MAP_TALK_XP = 10;
 
+/** 「看懂日本」的機器，**每台第一次玩完**才給。份量和一段情境對話差不多，重玩不再給 */
+export const MACHINE_XP = 10;
+
+/**
+ * 日本美食「我去過了」（EatShopScreen）：**每家店第一次**才給，而且一天最多 `EAT_VISIT_DAILY` 家。
+ * 打卡沒辦法驗證人真的在店裡，所以分數壓在比一題日檢還低的量級，上限擋住「一口氣按二十家」。
+ * 要的是旅程的紀錄，不是拿它刷分。
+ */
+export const EAT_VISIT_XP = 10;
+export const EAT_VISIT_DAILY = 3;
+
 /**
  * 章末總複習（lib/chapterReview.ts）：每題第一次就答對給 right，第一次做完那份再給 finish。
  * 一份 10 題滿分 70，和一堂情境練習差不多：它比上課難（不先看講解卡、四個主題混著考），

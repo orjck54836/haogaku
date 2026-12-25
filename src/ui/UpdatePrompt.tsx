@@ -6,6 +6,7 @@ import { ChatAvatar } from './ChatAvatar';
 import { useTheme, space, radius } from '../theme';
 import { checkStoreUpdate, markPrompted, openStore, StoreUpdate } from '../lib/appUpdate';
 import { track } from '../lib/analytics';
+import { claimPrompt, releasePrompt } from '../lib/promptGate';
 
 /**
  * 商店有新版時的提醒（判斷在 lib/appUpdate.ts）。
@@ -15,7 +16,7 @@ import { track } from '../lib/analytics';
  * 更新說明取商店上那段的前幾行：只寫「有新版本」沒人想動，講得出多了什麼才會去按。
  * 漏斗：update_prompt_shown {from,to} → update_prompt_open {from,to}。
  */
-const QUIET = new Set(['Lesson', 'ChapterReview', 'Chat', 'JlptQuiz', 'YuiQuiz', 'Review', 'Reading', 'Purchase', 'Plans', 'Omikuji', 'Battle', 'Placement']);
+const QUIET = new Set(['Lesson', 'ChapterReview', 'Chat', 'JlptQuiz', 'YuiQuiz', 'Review', 'Reading', 'Purchase', 'Plans', 'Omikuji', 'Battle', 'Placement', 'TicketMachine', 'Toilet', 'PhotoMaps']);
 
 /** 比自動開籤的 0.7 秒久，籤要開的話會先換頁、把這次計時取消 */
 const SETTLE_MS = 1500;
@@ -38,6 +39,7 @@ export default function UpdatePrompt({ route }: { route: string | null }) {
   useEffect(() => {
     if (!found || show || !route || QUIET.has(route)) return;
     const timer = setTimeout(() => {
+      if (!claimPrompt('update')) return;
       markPrompted(found.to);
       track('update_prompt_shown', { from: found.from, to: found.to });
       setShow(true);
@@ -45,7 +47,7 @@ export default function UpdatePrompt({ route }: { route: string | null }) {
     return () => clearTimeout(timer);
   }, [found, route]);
 
-  function close() { setShow(false); setFound(null); }
+  function close() { setShow(false); setFound(null); releasePrompt('update'); }
   function update() {
     if (found) track('update_prompt_open', { from: found.from, to: found.to });
     openStore();

@@ -121,6 +121,33 @@ export async function fetchPrices(productIds: string[]): Promise<StorePrice[]> {
     .filter(p => p.productId && p.price);
 }
 
+/** 這個 Apple ID 現在還能用的免費試用 */
+export type TrialOffer = { planId: PlanId; days: number; price: string };
+
+const DAYS: Record<string, number> = { day: 1, week: 7, month: 30, year: 365 };
+
+/**
+ * 問 App Store：有沒有免費試用、這個 Apple ID 用過了沒。沒有就回 null。
+ *
+ * **天數和資格一律用商店回的，不自己寫死。** 寫 3 天而 App Store Connect 沒設，
+ * 使用者會被當場扣款卻以為免費。同一個訂閱群組一個 Apple ID 只能試一次，
+ * 試過的人 Apple 會直接收錢，所以資格沒問到（丟錯、離線）也當作沒有。
+ */
+export async function fetchTrialOffer(items: { planId: PlanId; sku: string }[]): Promise<TrialOffer | null> {
+  const m = await connect();
+  const res = await withTimeout(m.fetchProducts({ skus: items.map(x => x.sku), type: 'subs' }), 20_000, 'iap-trial-timeout');
+  const list = (Array.isArray(res) ? res : []) as any[];
+  for (const it of items) {
+    const p = list.find(x => String(x.id ?? x.productId) === it.sku);
+    const o = p?.subscriptionOffers?.find((x: any) => x.type === 'introductory' && x.paymentMode === 'free-trial');
+    const days = (DAYS[o?.period?.unit] ?? 0) * Number(o?.period?.value ?? 0) * Number(o?.periodCount || 1);
+    if (!days || !p.subscriptionGroupIdIOS || !p.displayPrice) continue;
+    const ok = await withTimeout(m.isEligibleForIntroOfferIOS(String(p.subscriptionGroupIdIOS)), 10_000, 'iap-eligible-timeout');
+    if (ok) return { planId: it.planId, days, price: String(p.displayPrice) };
+  }
+  return null;
+}
+
 /**
  * 一筆交易的 id。
  *
@@ -205,7 +232,7 @@ function latestOf(list: any[]): any | null {
 }
 
 /** 後端驗證的結果 */
-export type VerifyResult = { plan: PlanId; expiresAt: number; nextPlan?: PlanId; active: boolean };
+export type VerifyResult = { plan: PlanId; expiresAt: number; nextPlan?: PlanId; trial?: boolean; active: boolean };
 
 /**
  * 目前的方案資格，含「下一期會變成什麼」。
@@ -224,6 +251,8 @@ export type Entitlement = {
    * 不該看到它，而後端也只認沙盒，按了只會被拒絕。
    */
   sandbox?: boolean;
+  /** 還在 App Store 的免費試用裡。`expiresAt` 就是第一次扣款的時間 */
+  trial?: boolean;
 };
 
 export const freeEntitlement: Entitlement = { plan: 'free', expiresAt: 0, nextPlan: 'free' };
@@ -596,7 +625,7 @@ export async function cloudEntitlement(uid: string): Promise<Entitlement> {
     const plan = live ? paid(d.plan) : 'free';
     // nextPlan 是後來才加的欄位，舊資料沒有就當成「下一期還是同一個方案」
     const nextPlan = plan === 'free' ? 'free' : paid(d.nextPlan ?? d.plan);
-    return { plan, expiresAt: Number(d.expiresAt ?? 0), nextPlan, sandbox: d.environment === 'Sandbox' };
+    return { plan, expiresAt: Number(d.expiresAt ?? 0), nextPlan, sandbox: d.environment === 'Sandbox', trial: plan !== 'free' && d.trial === true };
   } catch {
     return freeEntitlement;
   }
@@ -633,7 +662,7 @@ export async function syncPlan(uid: string): Promise<Entitlement> {
     if (!latest) return free;
     const result = await verifyOnServer(txId(latest));   // 背景對帳不帶 intent：被測試重置忽略掉的那一期，這裡就該當作沒有
     return result.active
-      ? { plan: result.plan, expiresAt: result.expiresAt, nextPlan: result.nextPlan ?? result.plan, sandbox: ent.sandbox }
+      ? { plan: result.plan, expiresAt: result.expiresAt, nextPlan: result.nextPlan ?? result.plan, sandbox: ent.sandbox, trial: !!result.trial }
       : free;
   } catch {
     return free;

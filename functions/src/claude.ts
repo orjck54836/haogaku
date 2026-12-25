@@ -5,7 +5,8 @@
  */
 export type AnthropicLike = { messages: { create(params: any): Promise<any> } };
 
-type Msg = { role: 'user' | 'assistant'; content: string };
+// 陣列是帶圖的訊息（拍照圖鑑），內容區塊直接交給 SDK
+type Msg = { role: 'user' | 'assistant'; content: string | unknown[] };
 
 export type AskOptions = {
   model: string;
@@ -156,6 +157,13 @@ export const explainChoiceSchema = obj({ why: str, rule: str, example: obj({ ja:
 export const explainLineSchema = obj({ kana: str, meaning: str, points: arr(obj({ ja: str, zh: str })) });
 export const explainAskSchema = obj({ onTopic: { type: 'boolean' }, answer: str, examples: arr(obj({ ja: str, kana: str, zh: str })) });
 export const explainWordSchema = obj({ usage: str, confuse: arr(obj({ ja: str, zh: str })), examples: arr(obj({ ja: str, kana: str, zh: str })) });
+
+/** 拍照變圖鑑（見 photoMap.ts）。ok 為 false 時只有 reason 有內容 */
+export const photoSchema = obj({
+  ok: { type: 'boolean' }, reason: str, title: str, ja: str,
+  caption: obj({ ja: str, kana: str, zh: str }),
+  words: arr(obj({ ja: str, kana: str, zh: str, ex: obj({ ja: str, kana: str, zh: str }) })),
+});
 
 export const exampleSchema = obj({
   found: { type: 'boolean' },

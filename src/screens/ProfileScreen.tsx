@@ -1,3 +1,4 @@
+import { trialLeft } from '../lib/trial';
 import { useEffect, useState } from 'react';
 import { View, Alert, Platform, Text, Image, Linking } from 'react-native';
 import { Pressable } from '../ui/Tap';
@@ -309,7 +310,7 @@ export default function ProfileScreen() {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg }}>
           <View style={{ flex: 2 }}>
             <T variant="caption" color={t.gold} style={{ fontWeight: '700', letterSpacing: 0.5 }}>
-              {`目前：${plan.name}`}
+              {`目前：${d.trialActive ? `免費試用中・${trialLeft(d.entitlement.expiresAt)}` : plan.name}`}
             </T>
             <T variant="heading" color="#FFFFFF" style={{ fontSize: 18, marginTop: 2 }}>
               {plan.id === 'free' ? '想要更多 AI 次數？' : '查看或更換方案'}

@@ -8,6 +8,7 @@ import { WordMapStrip } from '../ui/WordMapStrip';
 import { useTheme, space, radius, fonts } from '../theme';
 import { topicPhotos } from '../ui/images';
 import { wordMapById, wordMaps, FREE_MAP_COUNT, PREVIEW_WORDS, type MapWord } from '../content/wordMaps';
+import TrialOrPlans from '../ui/TrialOrPlans';
 import { useMember } from '../lib/member';
 import { useData } from '../state/data';
 import { MAP_QUIZ_LEN } from '../lib/mapQuiz';
@@ -139,8 +140,8 @@ export default function WordMapScreen({ route, navigation }: StackProps<'WordMap
           <T variant="small" color="rgba(255,255,255,0.8)" style={{ marginTop: space.sm, lineHeight: 20 }}>
             {`這張還有 ${map.words.length - PREVIEW_WORDS} 個詞，每個詞都有兩句例句和用法提醒。標準版、高級版都能看全部會員精選，內容沒有分級。`}
           </T>
-          <Button label="看方案" variant="secondary" style={{ marginTop: space.lg }}
-            tapId="單字圖鑑・看方案" onPress={() => { track('wordmap_upgrade', { id: map.id }); navigation.navigate('Plans'); }} />
+          <TrialOrPlans from="wordmap" variant="secondary" style={{ marginTop: space.lg }}
+            tapId="單字圖鑑・看方案" onPlans={() => { track('wordmap_upgrade', { id: map.id }); navigation.navigate('Plans'); }} />
         </WineCard>
       ) : null}
 
@@ -214,7 +215,7 @@ export default function WordMapScreen({ route, navigation }: StackProps<'WordMap
 }
 
 /** 圈上的一個詞：詞形（明體）→ 讀音 → 中文，和參考的單字圖一樣三行直排置中 */
-function WordChip({ w, active, onPress, state, saved }: {
+export function WordChip({ w, active, onPress, state, saved }: {
   w: MapWord; active: boolean; onPress: () => void;
   /** ok＝實戰測驗說得出來；miss＝最近一次還說不出來 */
   state: 'ok' | 'miss' | null; saved: boolean;

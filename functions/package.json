@@ -6,7 +6,7 @@
     "node": "24"
   },
   "scripts": {
-    "prebuild": "cp ../src/content/vocabBank.ts src/vocabBank.ts && cp ../src/content/arenaRules.ts src/arenaRules.ts",
+    "prebuild": "cp ../src/content/vocabBank.ts src/vocabBank.ts && cp ../src/content/arenaRules.ts src/arenaRules.ts && cp ../src/content/hpHours.ts src/hpHours.ts && cp ../src/content/eatStations.ts src/eatStations.ts",
     "build": "tsc",
     "deploy": "firebase deploy --only functions"
   },

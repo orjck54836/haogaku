@@ -1,3 +1,4 @@
+import TrialOrPlans from '../ui/TrialOrPlans';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View, TextInput, KeyboardAvoidingView, Platform, ScrollView, Keyboard } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -6,7 +7,8 @@ import { T, Card, Button, RoundButton, ProgressBar, Rule } from '../ui';
 import SaveButton from '../ui/SaveButton';
 import { useTheme, space, radius, fonts } from '../theme';
 import { useData } from '../state/data';
-import { wordMapById, wordMaps, type MapWord } from '../content/wordMaps';
+import { wordMaps, type MapWord } from '../content/wordMaps';
+import { anyMapById } from '../lib/photoMaps';
 import { pickMapQuiz, isMapAnswer } from '../lib/mapQuiz';
 import { startListening, speechInputAvailable } from '../lib/stt';
 import { speakWord } from '../lib/speech';
@@ -25,7 +27,7 @@ type Answer = { w: MapWord; ok: boolean; given: string; via: Via };
 export default function WordMapQuizScreen({ route, navigation }: StackProps<'WordMapQuiz'>) {
   const t = useTheme();
   const d = useData();
-  const map = wordMapById(route.params.mapId) ?? wordMaps[0];
+  const map = anyMapById(route.params.mapId) ?? wordMaps[0];
   const locked = !d.member && !map.free;
   // 出題在進畫面那一刻決定，不跟著答題重算：答對後 ok 清單會變，重算就換成另一份題目
   const [qs] = useState(() => pickMapQuiz(map, d.progress.mapQuiz[map.id]?.ok ?? []));
@@ -97,7 +99,7 @@ export default function WordMapQuizScreen({ route, navigation }: StackProps<'Wor
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: t.bg, padding: space.xl }} edges={['bottom']}>
         <T variant="heading">這張圖鑑的測驗是會員限定</T>
-        <Button label="看方案" style={{ marginTop: space.lg }} onPress={() => navigation.navigate('Plans')} />
+        <TrialOrPlans from="mapquiz" style={{ marginTop: space.lg }} tapId="圖鑑測驗・看方案" onPlans={() => navigation.navigate('Plans')} />
       </SafeAreaView>
     );
   }
@@ -197,7 +199,7 @@ function Result({ map, title, answers, gain, onAgain, onBack }: {
   const d = useData();
   const right = answers.filter(a => a.ok).length;
   const learned = d.progress.mapQuiz[map]?.ok.length ?? 0;
-  const total = wordMapById(map)?.words.length ?? 18;
+  const total = anyMapById(map)?.words.length ?? 18;
   const wrong = useMemo(() => answers.filter(a => !a.ok), [answers]);
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['bottom']}>

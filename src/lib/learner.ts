@@ -1,5 +1,5 @@
 import type { Word, MapQuizRecord } from '../state/data';
-import { wordMapById } from '../content/wordMaps';
+import { anyMapById } from './photoMaps';
 import type { SavedReport } from './reports';
 import { jlptQuestions } from '../content/jlpt';
 import { lessonRef } from '../content/curriculum';
@@ -117,7 +117,7 @@ export function quizMaterial(input: {
   const maps: QuizItem[] = Object.entries(input.mapQuiz ?? {})
     .sort((a, b) => b[1].at - a[1].at)
     .flatMap(([id, r]) => {
-      const m = wordMapById(id);
+      const m = anyMapById(id);
       if (!m) return [];
       return r.miss.map(ja => m.words.find(w => w[0] === ja)).filter(Boolean).map(w => ({
         kind: 'map' as const, ref: mapMissKey(id, w![0]), name: w![0],

@@ -12,6 +12,7 @@ import { deleteDoc, doc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { auth, db, functions } from '../lib/firebase';
 import { track } from '../lib/analytics';
+import { clearPhotoMaps } from '../lib/photoMaps';
 
 /** 已綁定的登入方式，例如 apple.com、google.com */
 export type ProviderId = 'apple.com' | 'google.com' | 'password';
@@ -235,6 +236,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch (e) {
       console.warn('purgeAccount 失敗，仍繼續刪除帳號', e);
     }
+
+    // 拍照圖鑑的照片只在這台手機上，後端刪不到
+    await clearPhotoMaps().catch(() => {});
 
     // 這兩份本人刪得動，後端那支掛掉時當成保險再刪一次。
     // 排行榜那筆一定要刪——只刪 users 的話，帳號沒了名字還留在榜上

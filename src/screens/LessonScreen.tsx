@@ -31,6 +31,7 @@ import { track } from '../lib/analytics';
 import LessonFeedback from '../ui/LessonFeedback';
 import CultureTip from '../ui/CultureTip';
 import TopicWordMap from '../ui/TopicWordMap';
+import TopicEats from '../ui/TopicEats';
 import { canPractice, practicePhrases } from '../lib/practice';
 import { AskYuiChoice } from '../ui/AskYui';
 
@@ -350,6 +351,8 @@ function LessonPlayer({ route, navigation, lesson }: StackProps<'Lesson'> & { le
           <CultureTip topicId={ref.topic?.id} kind={lesson.genKind} source={lesson.title} />
           {/* 圖鑑排在小知識後面：兩張都是內容。只推打得開的（理由見 TopicWordMap 檔頭） */}
           <TopicWordMap topicId={ref.topic?.id} where="done" />
+          {/* 吃遍日本那章的四個主題：剛學完的句子，下一步是找一家真的店用（見 TopicEats 檔頭） */}
+          <TopicEats topicId={ref.topic?.id} where="done" />
           <LessonFeedback lessonId={lesson.id} first={firstLesson.current} />
           {askBind ? <BindCard placement="done" /> : null}
           {!leveledUp && !askBind ? <FollowInvite placement="done" /> : null}

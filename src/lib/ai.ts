@@ -1,6 +1,8 @@
 import { httpsCallable } from 'firebase/functions';
 import { functions } from './firebase';
 import { LevelId, Scenario } from '../content/types';
+import Constants from 'expo-constants';
+import type { PhotoMapBody } from '../content/photoMap';
 
 export type ChatMsg = { role: 'user' | 'assistant'; content: string };
 
@@ -174,6 +176,44 @@ export function aiExplain(x: ExplainAskIn, level: LevelId): Promise<ExplainAskOu
 export function aiExplain(x: ExplainWordIn, level: LevelId): Promise<ExplainWordOut & ExplainMeta>;
 export function aiExplain(x: ExplainChoiceIn | ExplainLineIn | ExplainAskIn | ExplainWordIn, level: LevelId) {
   return call<any>('aiExplain', { ...x, level });
+}
+
+// ---------- 拍照變圖鑑 ----------
+
+/** ok 為 false：照片糊掉或不適合，張數已經還回去了，reason 直接給使用者看 */
+export type PhotoMapReply = ({ ok: true } & PhotoMapBody | { ok: false; reason: string }) & { left: number };
+
+/**
+ * 開發模式先找本機試玩伺服器（scripts/photo-map-server.ts），沒開才打正式後端：
+ * 這樣不用部署就能在模擬器或同一個 Wi-Fi 的手機上試真照片。正式版 __DEV__ 是 false，整段不會跑。
+ */
+async function localPhotoMap(data: object): Promise<PhotoMapReply | null> {
+  const host = Constants.expoConfig?.hostUri?.split(':')[0];
+  // 模擬器也能用 localhost；--lan 沒開時區網位址連不到，所以兩個都試
+  for (const h of ['localhost', host]) {
+    if (!h) continue;
+    const url = `http://${h}:8787`;
+    const up = await Promise.race([
+      fetch(url).then(r => r.json()).then(j => !!j?.photoMap).catch(() => false),
+      new Promise<boolean>(r => setTimeout(() => r(false), 1500)),
+    ]);
+    if (!up) continue;
+    const res = await fetch(url, { method: 'POST', body: JSON.stringify(data) }).catch(() => null);
+    const json = await res?.json().catch(() => null);
+    if (!res?.ok) throw friendly(json ?? {});
+    return json;
+  }
+  return null;
+}
+
+/** image 是 base64。saved 是單字本的詞：照片裡剛好有的話，後端會用他存的那個寫法 */
+export async function aiPhotoMap(image: string, level: LevelId, saved: string[]): Promise<PhotoMapReply> {
+  const data = { image, level, saved };
+  if (__DEV__) {
+    const local = await localPhotoMap(data);
+    if (local) return local;
+  }
+  return call<PhotoMapReply>('aiPhotoMap', data);
 }
 
 // ---------- AI 主題課程 ----------
