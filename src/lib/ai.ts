@@ -55,7 +55,7 @@ function friendly(e: any): Error {
   if (code.includes('invalid-argument')) return new Error(e.message || '輸入內容有誤');
   // [0] 是連線中途斷掉、完全沒收到回應（Firebase 把 HTTP 狀態寫在訊息裡），不能說成是 AI 的問題。
   // 也不要寫「沒有扣次數」：斷在等結果的時候，後端其實已經做完也扣了
-  if (/\[0\]/.test(e?.message ?? '')) return new Error('網路連線中斷了，換個網路，或稍後再試一次');
+  if (/\[0\]/.test(e?.message ?? '')) return Object.assign(new Error('網路連線中斷了，換個網路，或稍後再試一次'), { offline: true });
   return new Error('AI 暫時無法回應，請稍後再試');
 }
 
@@ -216,7 +216,15 @@ export async function aiPhotoMap(image: string, level: LevelId): Promise<PhotoMa
     const local = await localPhotoMap(data);
     if (local) return local;
   }
-  return call<PhotoMapReply>('aiPhotoMap', data);
+  // 斷線自動重送一次，只有這支要：照片大，手機熱點這類封包上限較小的網路會讓 HTTP/3 連線傳到一半被關掉
+  // （2026-12-25 重現，0.2MB 也遇過），重送會開新的連線。
+  // 代價：萬一是斷在等結果的時候，後端已經扣過一次，這裡會再扣一次——所以只重送一次
+  try {
+    return await call<PhotoMapReply>('aiPhotoMap', data);
+  } catch (e: any) {
+    if (!e?.offline) throw e;
+    return call<PhotoMapReply>('aiPhotoMap', data);
+  }
 }
 
 // ---------- AI 主題課程 ----------

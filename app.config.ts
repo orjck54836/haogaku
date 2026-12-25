@@ -45,7 +45,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       ...(config.ios?.infoPlist ?? {}),
       ITSAppUsesNonExemptEncryption: false,
       // 沒有這段，iOS 會在開啟相簿的瞬間直接閃退（而且審查也會退件）
-      NSPhotoLibraryUsageDescription: '皓學日語需要讀取相簿，讓你挑一張照片當大頭照。',
+      NSPhotoLibraryUsageDescription: '皓學日語需要讀取相簿，讓你挑一張照片當大頭照，或做成單字圖鑑。',
+      // 不寫的話會是 expo-image-picker 的英文預設值
+      NSCameraUsageDescription: '皓學日語需要使用相機，讓你拍一張照片做成單字圖鑑。',
       // App Store 頁面的「語言」欄是從 binary 裡讀的，不是在 App Store Connect 填的：
       // 包裡沒有任何 .lproj 時就退回開發地區，而 Expo 範本預設是 en，商店頁就寫「英文」。
       // 這裡改開發地區，下面的 locales 再產出 zh-Hant.lproj，兩邊都指向繁中

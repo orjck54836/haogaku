@@ -88,13 +88,35 @@ function picker(): any | null {
 }
 export const photoPickerSupported = () => !!picker();
 
+/** 縮照片用的，1.1.1（build 39）起才有。更舊的安裝檔沒有這個原生模組，退回只壓畫質 */
+let shrinker: any | null | undefined;
+function manipulator(): any | null {
+  if (shrinker !== undefined) return shrinker;
+  try { shrinker = requireOptionalNativeModule('ExpoImageManipulator') ? require('expo-image-manipulator') : null; } catch { shrinker = null; }
+  return shrinker;
+}
+
+/** 辨識夠用、分享圖卡（1080 寬）也不會糊的長邊 */
+const LONG_SIDE = 1600;
+
+async function shrink(M: any, a: { uri: string; width: number; height: number }): Promise<Picked> {
+  const ctx = M.ImageManipulator.manipulate(a.uri);
+  // 只給一邊，另一邊照比例；本來就小的不放大
+  if (Math.max(a.width, a.height) > LONG_SIDE) ctx.resize(a.width >= a.height ? { width: LONG_SIDE } : { height: LONG_SIDE });
+  const img = await ctx.renderAsync();
+  const out = await img.saveAsync({ base64: true, compress: 0.4, format: M.SaveFormat.JPEG });
+  if (!out.base64) throw new Error('no base64');
+  return { uri: out.uri, base64: out.base64 };
+}
+
 export type Picked = { uri: string; base64: string };
 export type PickFail = 'cancelled' | 'denied' | 'unsupported' | 'failed';
 
 /**
  * 相簿走系統挑選器，只拿得到他選的那一張，所以不必先要整個相簿的權限。
- * quality 0.2：一千兩百萬畫素的照片用 0.35 還有 1.6MB，在手機熱點上實測會傳到一半斷線；
- * 辨識時本來就會縮小，壓縮痕跡看不出來。要再小就得縮尺寸，那需要新的原生套件（重新 build）。
+ *
+ * 先縮到長邊 1600 再傳：一千兩百萬畫素的原圖壓到 0.35 還有 1.6MB，在手機熱點上實測會傳到一半斷線。
+ * 沒有縮圖模組的舊安裝檔只能靠 quality 0.2 壓到約 1MB。有縮圖時挑選器給原圖，免得壓兩次。
  */
 export async function pickPhoto(from: 'camera' | 'library'): Promise<Picked | PickFail> {
   const P = picker();
@@ -104,10 +126,12 @@ export async function pickPhoto(from: 'camera' | 'library'): Promise<Picked | Pi
       const perm = await P.requestCameraPermissionsAsync();
       if (!perm.granted) return 'denied';
     }
-    const o = { mediaTypes: ['images'], quality: 0.2, base64: true, exif: false };
+    const M = manipulator();
+    const o = { mediaTypes: ['images'], quality: M ? 1 : 0.2, base64: !M, exif: false };
     const r = from === 'camera' ? await P.launchCameraAsync(o) : await P.launchImageLibraryAsync(o);
     if (r.canceled || !r.assets?.length) return 'cancelled';
     const a = r.assets[0];
+    if (M) return await shrink(M, a);
     return a.base64 ? { uri: a.uri, base64: a.base64 } : 'failed';
   } catch {
     return 'failed';
