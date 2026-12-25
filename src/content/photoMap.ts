@@ -8,10 +8,10 @@
  */
 
 /**
- * 還沒開放：只有開發模式看得到入口、方案頁也才會提到。
- * 開放前要做完：部署 aiPhotoMap、更新隱私權政策（照片會送去辨識）和服務條款，再把這行改成 true 推 OTA。
+ * 總開關（2026-12-25 開放）。入口、方案頁文案、AI 次數說明都看它：
+ * 要緊急收起來（例如 AI 成本失控）改成 false 推 OTA 就好，做過的圖鑑還在手機裡。
  */
-export const PHOTO_MAP_ON: boolean = typeof __DEV__ !== 'undefined' && __DEV__;
+export const PHOTO_MAP_ON: boolean = true;
 
 /** 只拿來顯示，真正的上限在 functions/src/photoMap.ts 的 PHOTO_LIMIT，要一起改 */
 export const PHOTO_SHOWN = { guest: 1, free: 3, memberMonthly: 30 };

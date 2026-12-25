@@ -206,9 +206,9 @@ async function localPhotoMap(data: object): Promise<PhotoMapReply | null> {
   return null;
 }
 
-/** image 是 base64。saved 是單字本的詞：照片裡剛好有的話，後端會用他存的那個寫法 */
-export async function aiPhotoMap(image: string, level: LevelId, saved: string[]): Promise<PhotoMapReply> {
-  const data = { image, level, saved };
+/** image 是 base64 */
+export async function aiPhotoMap(image: string, level: LevelId): Promise<PhotoMapReply> {
+  const data = { image, level };
   if (__DEV__) {
     const local = await localPhotoMap(data);
     if (local) return local;

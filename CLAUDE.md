@@ -354,18 +354,20 @@ Chirp3-HD 語音一句日文約 30 字 ≈ **NT$0.029**，和一則回覆差不�
 - 坐在上面的是達摩，不畫人。不寫「音姫」「ウォシュレット」（註冊商標），寫「流水音」「免治馬桶」。
 - 版面照剩下的高度算：小手機場景縮小、呼出和貼紙移到右邊一欄、按鈕改一行字。最底下的「流す」被面板蓋住的話第一關就過不了；兩行字被切掉的話「水勢 弱／強」分不出來。
 
-## 會員精選：拍照變圖鑑（2026-12-25，還沒開放）
+## 會員精選：拍照變圖鑑（2026-12-25 上線）
 
-`content/photoMap.ts`（開關、範例）＋ `lib/photoMaps.ts`（選圖、存檔）＋ `PhotoMapsScreen`／`PhotoMapScreen` ＋ `ui/PhotoRing.tsx`（環狀版面、分享圖卡）＋ 後端 `aiPhotoMap`（prompt 和張數規則在 `functions/src/photoMap.ts`）。
+`content/photoMap.ts`（開關、範例）＋ `lib/photoMaps.ts`（選圖、同意、存檔）＋ `PhotoMapsScreen`／`PhotoMapScreen` ＋ `ui/PhotoRing.tsx`（環狀版面、分享圖卡）＋ 後端 `aiPhotoMap`（prompt 和張數規則在 `functions/src/photoMap.ts`）。
 他拍一張早餐，AI 回 12 個詞（8 個看得到的東西＋4 個形容畫面的詞）和一句可以拿去發文的日文。原因：AI 會話要自己想話題又要打日文，這個不用打字，成品是他自己的東西，分享出去別人看得懂在玩什麼。
 
-- **`PHOTO_MAP_ON` 只在開發模式開**：入口、方案頁文案、AI 次數說明都看它，推別的 OTA 不會一起露出。
-  開放前要做完：部署 `aiPhotoMap`、隱私權政策補「照片會送去 AI 辨識」、條款／support／FAQ 補這種會員內容；相機權限的說明文字現在是英文預設值，要等下一次 build。
+- **`PHOTO_MAP_ON` 是總開關**，要緊急收起來改 false 推 OTA。相機權限的說明文字還是英文預設值，要等下一次 build 才改得了。
+- **第一次用先問同意**（`hasPhotoConsent`）：照片會傳給第三方 AI，要講清楚傳給誰（App Store 5.1.2）。隱私權政策、條款、support、FAQ 都寫了，改做法時一起改。
+- **不要把單字本的詞傳給 AI**：試過「照片裡有才用」，模型還是在便當圖鑑裡塞了他存過的「あざ（瘀青）」。存過的標記由手機比對。
+- **讀音要過 `readingOk()`**：原句的假名必須照順序全部出現在讀音裡（實測抓到「歩くと」標成「あると」）。對不上的詞整個丟、例句只藏讀音。漢字本身讀錯抓不到。
 - **張數另外算，不扣每天的 AI 次數**：訪客 1、免費 3（一輩子）、會員每月 30。後端 `PHOTO_LIMIT` 和 `PHOTO_SHOWN` 要一起改。做不成就還，一天最多送 40 次。
 - **照片不落地**：後端辨識完就丟。圖鑑和照片只存手機（換手機就沒了，畫面有寫），所以不進 `progress`；測驗成績照樣進 `progress.mapQuiz`，key 是 `photo-…`，找圖鑑一律走 `anyMapById()`。
 - 試品質不用部署：`npx tsx scripts/photo-map-server.ts`（要自己帶 `ANTHROPIC_API_KEY`；`--mock` 不叫 AI），開發模式的 App 會先找這台。
 - **匯出分享圖要用另一張固定 1080 寬的隱藏 svg**：`toDataURL` 的寬高只放大畫布、不放大內容，直接拿預覽那張匯出只會填滿左上角。
-- 漏斗：`photomap_shown` → `photomap_pick` → `photomap_done {n, ms}` → `photomap_share_open` → `photomap_shared`。看 `n ≥ 2` 的人數，第一張只是好奇。
+- 漏斗：`photomap_shown` →（第一次）`photomap_consent {yes}` → `photomap_pick` → `photomap_done {n, ms}` → `photomap_share_open` → `photomap_shared`。看 `n ≥ 2` 的人數，第一張只是好奇。
 
 ## 語音算字元，不算次數
 

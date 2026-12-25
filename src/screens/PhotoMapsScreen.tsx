@@ -9,7 +9,7 @@ import { useData } from '../state/data';
 import { useAuth } from '../state/auth';
 import { quotaUpsell } from '../lib/upsell';
 import { track } from '../lib/analytics';
-import { usePhotoMaps, photoUri, pickPhoto, makePhotoMap, markPhotoUsedUp, photosLeft, photoPickerSupported, SAMPLE_ID, type Picked } from '../lib/photoMaps';
+import { usePhotoMaps, photoUri, pickPhoto, makePhotoMap, markPhotoUsedUp, photosLeft, photoPickerSupported, hasPhotoConsent, givePhotoConsent, SAMPLE_ID, type Picked } from '../lib/photoMaps';
 import { samplePhotoMap, SAMPLE_PHOTO } from '../content/photoMap';
 import type { StackProps } from '../navigation';
 
@@ -40,6 +40,14 @@ export default function PhotoMapsScreen({ navigation }: StackProps<'PhotoMaps'>)
 
   async function go(from: 'camera' | 'library') {
     if (left === 0) { usedUp(); return; }
+    if (!(await hasPhotoConsent())) {
+      const yes = await new Promise<boolean>(ok => Alert.alert('照片會傳給 AI 辨識',
+        '你選的那張照片，會傳給 Anthropic 的 AI（Claude）找出裡面的東西。我們的伺服器不會保存照片，圖鑑只存在這台手機。\n\n請不要傳證件，或別人的臉。',
+        [{ text: '先不要', style: 'cancel', onPress: () => ok(false) }, { text: '同意，開始', onPress: () => ok(true) }]));
+      track('photomap_consent', { yes: yes ? 1 : 0 });
+      if (!yes) return;
+      await givePhotoConsent();
+    }
     const p = await pickPhoto(from);
     if (p === 'cancelled') return;
     if (p === 'denied') {
@@ -60,7 +68,7 @@ export default function PhotoMapsScreen({ navigation }: StackProps<'PhotoMaps'>)
     // 至少停一下再收：相簿還在往下滑的時候就跳提示，iOS 會整個 App 卡成黑畫面（張數用完、沒網路都是秒回）
     const settle = () => new Promise(ok => setTimeout(ok, Math.max(0, 1200 - (Date.now() - t0))));
     try {
-      const r = await makePhotoMap(p, d.profile.startLevel, d.words.map(w => w.ja), tier);
+      const r = await makePhotoMap(p, d.profile.startLevel, tier);
       await settle();
       if ('reason' in r) {
         track('photomap_rejected');
@@ -92,7 +100,8 @@ export default function PhotoMapsScreen({ navigation }: StackProps<'PhotoMaps'>)
           <Button label="拍一張" icon="camera" style={{ marginTop: space.xl }} tapId="拍照圖鑑・拍照" onPress={() => go('camera')} />
           <Button label="從相簿挑" icon="images-outline" variant="secondary" style={{ marginTop: space.sm }} tapId="拍照圖鑑・相簿" onPress={() => go('library')} />
           <T variant="small" color={t.sub} style={{ marginTop: space.md, textAlign: 'center' }}>
-            {tier === 'member' ? `這個月還能做 ${left} 張` : `免費還能做 ${left} 張，不會用到每天的 AI 次數`}
+            {left === 0 ? (tier === 'member' ? '這個月的張數做完了，下個月 1 號補滿' : '免費的張數做完了，做過的都還在')
+              : tier === 'member' ? `這個月還能做 ${left} 張` : `免費還能做 ${left} 張，不會用到每天的 AI 次數`}
           </T>
           <T variant="caption" color={t.faint} style={{ marginTop: 4, textAlign: 'center' }}>
             照片會傳給 AI 辨識，我們不會留存。請不要拍證件和別人的臉。

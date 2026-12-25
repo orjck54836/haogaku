@@ -32,8 +32,21 @@ type Store = { uid: string; list: PhotoMap[]; left: Left | null };
 let store: Store = { uid: '', list: [], left: null };
 const leftKey = (tier: Tier) => (tier === 'member' ? `member-${new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 7)}` : tier);
 /** 只拿來顯示，擋不擋一律由後端決定 */
-export const photosLeft = (s: { left: Left | null }, tier: Tier) =>
-  (s.left?.key === leftKey(tier) ? s.left.n : tier === 'member' ? PHOTO_SHOWN.memberMonthly : PHOTO_SHOWN[tier]);
+export function photosLeft(s: { left: Left | null }, tier: Tier) {
+  if (s.left?.key === leftKey(tier)) return s.left.n;
+  if (tier === 'member') return PHOTO_SHOWN.memberMonthly;
+  // 訪客做過的那張，綁定之後還算在免費張數裡（後端同一個計數），不扣的話會多寫一張
+  const used = tier === 'free' && s.left?.key === 'guest' ? PHOTO_SHOWN.guest - s.left.n : 0;
+  return PHOTO_SHOWN[tier] - used;
+}
+
+/**
+ * 照片要傳給第三方 AI，第一次一定要先講清楚傳給誰、拿到同意才開相機或相簿（App Store 5.1.2）。
+ * 記在這台手機：同意一次就好，每張都問會變成無意識地按掉。
+ */
+const CONSENT = '@hg/photoMaps/consent';
+export const hasPhotoConsent = async () => (await AsyncStorage.getItem(CONSENT).catch(() => null)) === '1';
+export const givePhotoConsent = () => AsyncStorage.setItem(CONSENT, '1').catch(() => {});
 const listeners = new Set<() => void>();
 const keyOf = (uid: string) => `@hg/photoMaps/${uid}`;
 
@@ -113,10 +126,10 @@ export async function pickPhoto(from: 'camera' | 'library'): Promise<Picked | Pi
 }
 
 /** 做一張。做成回 id；照片不適合回 reason（張數沒扣）；其他失敗照 lib/ai.ts 丟錯 */
-export async function makePhotoMap(p: Picked, level: LevelId, saved: string[], tier: Tier): Promise<{ id: string } | { reason: string }> {
+export async function makePhotoMap(p: Picked, level: LevelId, tier: Tier): Promise<{ id: string } | { reason: string }> {
   await loadPhotoMaps();
   const uid = store.uid;
-  const r = await aiPhotoMap(p.base64, level, saved.slice(0, 30));
+  const r = await aiPhotoMap(p.base64, level);
   // 等 AI 的時候換了帳號：結果不能存進別人那一份
   if (store.uid !== uid) return { reason: '帳號換了，請重新做一次' };
   if (!r.ok) { put({ ...store, left: { n: r.left, key: leftKey(tier) } }); return { reason: r.reason }; }

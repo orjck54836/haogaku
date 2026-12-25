@@ -4,9 +4,11 @@
  * 和 quiz.ts、explain.ts 一樣拆出來：這裡只有純函式，`scripts/photo-map-server.ts`
  * 在本機用同一份 prompt 就能拿真照片試，不必部署。
  *
- * 和「拿相機翻譯」不一樣的地方有兩個，prompt 圍著它們寫：
- * - 不只列東西的名字，還有 4 個**形容這個畫面**的詞和一句可以直接貼出去的日文。認得東西之後要說得出口。
- * - 他單字本裡的詞如果出現在照片裡，就用他存的那個寫法——圖鑑上看得到「這個我存過」。
+ * 和「拿相機翻譯」不一樣的地方：不只列東西的名字，還有 4 個**形容這個畫面**的詞和一句可以直接貼出去的日文。
+ * 認得東西之後要說得出口。
+ *
+ * **不要把他單字本的詞傳進來**（2026-12-25 試過）：寫了「照片裡真的有才用」，模型還是在便當圖鑑裡
+ * 塞了他存過的「あざ（瘀青）」。存過的詞由手機自己比對標出來就好，也少傳一份個人資料。
  */
 
 export const THINGS = 8, FEELS = 4;
@@ -16,7 +18,7 @@ export const MIN_WORDS = 6;
 const MAX_B64 = 6_500_000;
 
 export type PhotoType = 'image/jpeg' | 'image/png' | 'image/webp';
-export type PhotoIn = { data: string; type: PhotoType; saved: string[] };
+export type PhotoIn = { data: string; type: PhotoType };
 
 /** 看檔頭決定格式，不信手機報的：iPhone 的 HEIC 有時會掛著 .jpg 的名字，送出去才被拒 */
 export function photoType(b64: string): PhotoType | null {
@@ -32,10 +34,7 @@ export function parsePhoto(raw: any): PhotoIn | { error: string } {
   if (data.length > MAX_B64) return { error: '照片太大了，換一張試試' };
   const type = photoType(data);
   if (!type || !/^[A-Za-z0-9+/=]+$/.test(data)) return { error: '這種照片格式讀不了，換一張試試' };
-  const saved = (Array.isArray(raw?.saved) ? raw.saved : [])
-    .map((w: unknown) => (typeof w === 'string' ? w.replace(/\s+/g, ' ').trim().slice(0, 20) : ''))
-    .filter(Boolean).slice(0, 30);
-  return { data, type, saved };
+  return { data, type };
 }
 
 export function photoSystem(levelGuide: string): string {
@@ -46,14 +45,15 @@ export function photoSystem(levelGuide: string): string {
 先判斷照片能不能用（ok）。整張糊掉、全黑、幾乎沒有東西、或是不適合拿來學日文的畫面，ok 給 false，reason 用一句溫柔的繁體中文說為什麼、可以換什麼樣的照片，其他欄位給空的。
 
 能用的話：
-1. title：這張圖鑑的繁體中文標題，2〜8 個字，講照片的內容（「早餐桌」「我的書桌」）。ja 是標題的日文。
-2. caption：一句他可以直接拿去發文的日文，15〜24 個字，講這個畫面，口語、自然、不誇張。附整句平假名 kana 和中文 zh。
+1. title_zh：這張圖鑑的**繁體中文**標題，2〜8 個字，講照片的內容（「早餐桌」「窗邊的和室」），不能有假名。title_ja 是同一個標題的日文。
+2. caption：一句他可以直接拿去發文的日文，15〜24 個字，講這個畫面，口語、自然、不誇張。附整句讀音 kana 和中文 zh。
    只寫照片看得出來的事，不要編他的心情故事或去了哪裡。
 3. words：剛好 ${THINGS + FEELS} 個，全部不重複。
    - 前 ${THINGS} 個是照片裡**真的看得到**的東西，畫面上最明顯的排前面。看不清楚的不要猜；東西不夠就用看得到的部位、材質、顏色補。
    - 後 ${FEELS} 個是形容這個畫面的詞：形容詞、擬態語或動詞的說法（「湯気が立つ」「さくさく」），一樣要和畫面對得上。
    - ja 用日本人日常真的會用的說法，不要字典裡的冷門詞，也不要把中文直接搬過去（便當是「お弁当」不是「便當」）。8 個字以內。
-   - kana 是讀音，只能有平假名和片假名。zh 是台灣的說法，6 個字以內。
+   - kana 是讀音：漢字全部換成平假名，其他一個字都不要少、不要改（片假名照留）。ex 和 caption 的 kana 也一樣。zh 是台灣的說法，6 個字以內，不加括號說明。
+   - 寫完逐個檢查：拿這個詞指著照片，說得出它在哪裡或哪裡像這樣嗎？說不出來就換掉。
    - ex 是一句用上這個詞的短例句，和這個場景有關、難度符合程度，附 kana 和 zh。
 
 不能做的事：
@@ -67,9 +67,7 @@ export function photoSystem(levelGuide: string): string {
 export function photoContent(x: PhotoIn): unknown[] {
   return [
     { type: 'image', source: { type: 'base64', media_type: x.type, data: x.data } },
-    { type: 'text', text: x.saved.length
-      ? `他單字本裡存過的詞（照片裡真的有才用，用的話照這個寫法）：${x.saved.join('、')}`
-      : '請把這張照片做成圖鑑。' },
+    { type: 'text', text: '請把這張照片做成圖鑑。' },
   ];
 }
 
@@ -78,6 +76,20 @@ export type PhotoResult = { ok: true; title: string; ja: string; caption: { ja: 
 
 const KANJI = /[\u3400-\u9fff々]/;
 const KANA = /[ぁ-んァ-ヶ]/;
+
+/**
+ * 讀音對不對得上原句：原句裡的假名必須照順序全部出現在讀音裡，漢字的位置至少要有一個字。
+ * 抓得到漏字（實測「歩くと」標成「あると」），抓不到漢字本身讀錯。
+ */
+export function readingOk(ja: string, kana: string): boolean {
+  const hira = (s: string) => s.replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)).replace(/[^ぁ-ゖー\u3400-\u9fff々0-9A-Za-z０-９Ａ-Ｚａ-ｚ]/g, '');
+  if (KANJI.test(kana)) return false;
+  const re = hira(ja).replace(/[\u3400-\u9fff々0-9A-Za-z０-９Ａ-Ｚａ-ｚ]+/g, '.+');
+  return new RegExp(`^${re}$`).test(hira(kana));
+}
+
+/** 讀音不留空格：模型有時會分詞寫，有時不會，混在一起很亂 */
+const yomi = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, '').slice(0, max) : '');
 const t = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
 /**
@@ -89,23 +101,26 @@ export function cleanPhoto(r: any): PhotoResult | { ok: false; reason: string } 
   const seen = new Set<string>();
   const words: PhotoWord[] = [];
   for (const w of Array.isArray(r?.words) ? r.words : []) {
-    const ja = t(w?.ja, 16), zh = t(w?.zh, 12);
-    let kana = t(w?.kana, 24);
+    // 括號說明擠在圈上會換行，拿掉也看得懂
+    const ja = t(w?.ja, 16), zh = t(String(w?.zh ?? '').replace(/[（(].*?[）)]/g, ''), 12);
+    let kana = yomi(w?.kana, 24);
     if (!ja || !zh || seen.has(ja) || KANA.test(zh)) continue;
-    if (KANJI.test(ja) && (!kana || KANJI.test(kana))) continue;
+    if (KANJI.test(ja) && (!kana || !readingOk(ja, kana))) continue;
     // 詞形本身就是假名的不重複標讀音（和 wordMaps.ts 同一個慣例）
     if (!KANJI.test(ja)) kana = '';
-    const e = w?.ex, exJa = t(e?.ja, 60), exKana = t(e?.kana, 90);
-    const ex = exJa && t(e?.zh, 60) ? { ja: exJa, kana: KANJI.test(exKana) ? '' : exKana, zh: t(e.zh, 60) } : null;
+    const e = w?.ex, exJa = t(e?.ja, 60), exKana = yomi(e?.kana, 90);
+    const ex = exJa && t(e?.zh, 60) ? { ja: exJa, kana: readingOk(exJa, exKana) ? exKana : '', zh: t(e.zh, 60) } : null;
     seen.add(ja);
     words.push({ ja, kana, zh, ex });
   }
-  const title = t(r?.title, 12);
-  if (!title || words.length < MIN_WORDS) return null;
-  const c = r?.caption, cKana = t(c?.kana, 80);
+  if (words.length < MIN_WORDS) return null;
+  // title／ja 是範例和舊寫法的欄位名。中文標題混了假名就不用它，不為了一個標題整張重做
+  const zhTitle = t(r?.title_zh ?? r?.title, 12);
+  const title = zhTitle && !KANA.test(zhTitle) ? zhTitle : '我的照片';
+  const c = r?.caption, cJa = t(c?.ja, 40), cKana = yomi(c?.kana, 80);
   return {
-    ok: true, title, ja: t(r?.ja, 16),
-    caption: { ja: t(c?.ja, 40), kana: KANJI.test(cKana) ? '' : cKana, zh: t(c?.zh, 50) },
+    ok: true, title, ja: t(r?.title_ja ?? r?.ja, 16),
+    caption: { ja: cJa, kana: readingOk(cJa, cKana) ? cKana : '', zh: t(c?.zh, 50) },
     words: words.slice(0, THINGS + FEELS),
   };
 }

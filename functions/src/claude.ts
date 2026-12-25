@@ -160,7 +160,7 @@ export const explainWordSchema = obj({ usage: str, confuse: arr(obj({ ja: str, z
 
 /** 拍照變圖鑑（見 photoMap.ts）。ok 為 false 時只有 reason 有內容 */
 export const photoSchema = obj({
-  ok: { type: 'boolean' }, reason: str, title: str, ja: str,
+  ok: { type: 'boolean' }, reason: str, title_zh: str, title_ja: str,
   caption: obj({ ja: str, kana: str, zh: str }),
   words: arr(obj({ ja: str, kana: str, zh: str, ex: obj({ ja: str, kana: str, zh: str }) })),
 });
