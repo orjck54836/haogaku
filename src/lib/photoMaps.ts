@@ -93,7 +93,8 @@ export type PickFail = 'cancelled' | 'denied' | 'unsupported' | 'failed';
 
 /**
  * 相簿走系統挑選器，只拿得到他選的那一張，所以不必先要整個相簿的權限。
- * quality 0.35：手機原圖常常超過 4MB，上傳慢，而且辨識時本來就會縮小。
+ * quality 0.2：一千兩百萬畫素的照片用 0.35 還有 1.6MB，在手機熱點上實測會傳到一半斷線；
+ * 辨識時本來就會縮小，壓縮痕跡看不出來。要再小就得縮尺寸，那需要新的原生套件（重新 build）。
  */
 export async function pickPhoto(from: 'camera' | 'library'): Promise<Picked | PickFail> {
   const P = picker();
@@ -103,7 +104,7 @@ export async function pickPhoto(from: 'camera' | 'library'): Promise<Picked | Pi
       const perm = await P.requestCameraPermissionsAsync();
       if (!perm.granted) return 'denied';
     }
-    const o = { mediaTypes: ['images'], quality: 0.35, base64: true, exif: false };
+    const o = { mediaTypes: ['images'], quality: 0.2, base64: true, exif: false };
     const r = from === 'camera' ? await P.launchCameraAsync(o) : await P.launchImageLibraryAsync(o);
     if (r.canceled || !r.assets?.length) return 'cancelled';
     const a = r.assets[0];

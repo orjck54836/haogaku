@@ -53,6 +53,9 @@ function friendly(e: any): Error {
   }
   if (code.includes('unauthenticated')) return new Error('請先登入再使用 AI 功能');
   if (code.includes('invalid-argument')) return new Error(e.message || '輸入內容有誤');
+  // [0] 是連線中途斷掉、完全沒收到回應（Firebase 把 HTTP 狀態寫在訊息裡），不能說成是 AI 的問題。
+  // 也不要寫「沒有扣次數」：斷在等結果的時候，後端其實已經做完也扣了
+  if (/\[0\]/.test(e?.message ?? '')) return new Error('網路連線中斷了，換個網路，或稍後再試一次');
   return new Error('AI 暫時無法回應，請稍後再試');
 }
 
